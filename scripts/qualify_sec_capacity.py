@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from capacity_adapter import GATES, CaseRunner
+from capacity_code_pin import PRODUCTION_SHA, production_identity
 from capacity_corpus import Corpus, build_cases, expected_totals, load_json, mini_cases
 from capacity_evidence import (
     DESIGN_PIN,
@@ -56,6 +57,13 @@ def plan() -> dict:
             "package_id": PACKAGE_ID,
             "snapshot_final_manifest_sha256": SNAPSHOT_FINAL_MANIFEST_SHA256,
             "design_pin": DESIGN_PIN,
+        },
+        "production_code_target": {
+            "accepted_repair_sha": PRODUCTION_SHA,
+            "meaning": (
+                "tree ids of src/equitytrace, uv.lock and pyproject.toml "
+                "must equal the accepted E2 repair"
+            ),
         },
         "guest_platform": "OWNER_DEFERRED: not selected; this host is not qualification evidence",
         "oracle": "independent, derived from pinned input bytes and frozen clocks/run IDs",
@@ -98,7 +106,7 @@ def generate_manifests(review: Path, snapshot: Path, output: Path) -> dict:
     )
     report = {
         "evidence": identity,
-        "code": git_head(),
+        "code": {**git_head(), "production": production_identity(REPOSITORY)},
         "generation": "offline; no database, no ingestion",
         "cases": {},
     }
@@ -144,15 +152,17 @@ def self_check(output: Path) -> dict:
     results = {}
     for spec in mini_cases():
         results[spec.case_id] = CaseRunner(spec, output / spec.case_id, diagnostic_index=True).run()
-    status = (
-        "controls_passed"
-        if all(r["status"] == "passed" for r in results.values())
-        else "controls_failed"
-    )
+    production = production_identity(REPOSITORY)
+    if not all(r["status"] == "passed" for r in results.values()):
+        status = "controls_failed"
+    elif not production["pin_matches"]:
+        status = "controls_passed_on_unpinned_code"
+    else:
+        status = "controls_passed"
     report = {
         "status": status,
         "scope": "tiny offline stand-ins; proves adapter and oracle wiring, NOT capacity",
-        "code": git_head(),
+        "code": {**git_head(), "production": production},
         "platform": platform.platform(),
         "cases": results,
         "process_termination_executed": False,

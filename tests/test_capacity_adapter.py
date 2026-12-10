@@ -428,3 +428,60 @@ def test_checksum_list_must_match_the_pinned_entries_exactly(mods, tmp_path, mon
     write([lines[0], f"{'0' * 64}  b.txt"])
     with pytest.raises(evidence.EvidenceError, match="disagrees"):
         evidence.verify_review_package(package)
+
+
+def _git_repository(path):
+    import subprocess
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(path), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    path.mkdir()
+    git("init", "-q")
+    git("config", "user.email", "t@example.invalid")
+    git("config", "user.name", "t")
+    (path / "src" / "equitytrace").mkdir(parents=True)
+    (path / "src" / "equitytrace" / "a.py").write_text("x = 1\n")
+    (path / "uv.lock").write_text("lock\n")
+    (path / "pyproject.toml").write_text("[project]\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "init")
+    return git
+
+
+def test_production_code_pin_fails_closed(mods, tmp_path, monkeypatch):
+    pin = importlib.import_module("capacity_code_pin")
+    repository = tmp_path / "repo"
+    git = _git_repository(repository)
+    assert pin.production_identity(repository)["pin_matches"] is False  # not the accepted repair
+    with pytest.raises(pin.CodePinMismatch):
+        pin.require_pin(repository)
+    ids = {p: git("rev-parse", f"HEAD:{p}") for p in pin.PINNED_TREES}
+    monkeypatch.setattr(pin, "PINNED_TREES", ids)
+    assert pin.require_pin(repository)["pin_matches"] is True
+    (repository / "src" / "equitytrace" / "a.py").write_text("x = 2\n")  # uncommitted change
+    assert pin.production_identity(repository)["production_files_modified"] is True
+    with pytest.raises(pin.CodePinMismatch):
+        pin.require_pin(repository)
+    git("commit", "-q", "-am", "change")  # committed change: tree id moves
+    with pytest.raises(pin.CodePinMismatch):
+        pin.require_pin(repository)
+    (repository / "docs").mkdir()
+    (repository / "docs" / "harness-only.md").write_text("not production\n")
+    monkeypatch.setattr(pin, "PINNED_TREES", {p: git("rev-parse", f"HEAD:{p}") for p in ids})
+    assert pin.require_pin(repository)["pin_matches"] is True  # non-production changes are fine
+
+
+def test_this_checkout_runs_the_accepted_e2_production_code(mods):
+    pin = importlib.import_module("capacity_code_pin")
+    identity = pin.production_identity(SCRIPTS.parent)
+    if identity["head"] is None:
+        pytest.skip("not a git checkout")
+    assert identity["pinned_production_sha"] == "240d3c0f8b4d04b9f1d667e73b16b15b445820ac"
+    assert identity["pin_matches"], identity
+    assert (
+        mods.qualify_sec_capacity.plan()["production_code_target"]["accepted_repair_sha"]
+        == (identity["pinned_production_sha"])
+    )

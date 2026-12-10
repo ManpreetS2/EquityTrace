@@ -3,8 +3,17 @@
 **Status: ADAPTER AND OFFLINE CONTROLS ONLY. The nine-case capacity matrix was NOT run and is NOT authorized (that is E4).**
 No process was terminated, nothing was retried, no network was used, and no private corpus byte is in this change.
 
-Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38). Only `scripts/` and `tests/` and this note changed. Nothing under
-`src/equitytrace/sec/**` or any other production path was touched.
+Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38), merged with the accepted E2 repair
+`240d3c0f8b4d04b9f1d667e73b16b15b445820ac` (PR #42). Only `scripts/` and `tests/` and this note are changed by this PR. Nothing under
+`src/equitytrace/sec/**` or any other production path is modified here; the E2 production code arrives only through the merge.
+
+**Production target: `240d3c0`.** `scripts/capacity_code_pin.py` pins the Git tree ids of `src/equitytrace`
+(`6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`), `uv.lock` and `pyproject.toml`. Plans, manifests and the self-check record the
+observed ids and whether production files are modified; `--self-check` reports `controls_passed` only when they match and exits
+nonzero otherwise (`controls_passed_on_unpinned_code` is a failure). Harness-only commits on top do not change the tree ids.
+Evidence identity (pinned hashes) stays separate. E2 changes dedup order among ties only; the independent oracle digests by
+primary key, so its expectations and the generated manifests (totals match, byte-identical apart from the recorded code identity)
+are unchanged.
 
 ## What this adds
 
@@ -17,7 +26,7 @@ Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38). Only `scripts/` and `
 | `scripts/capacity_adapter.py` | The case runner: fresh DB, 5,000 failed audit rows, setup publications, target operations, verification and gates. |
 | `scripts/capacity_corpus.py` | Builds `CaseSpec`s from the verified private snapshot (lazy, one issuer at a time) and from tiny stand-ins for controls. |
 | `scripts/qualify_sec_capacity.py` | CLI: `--plan`, `--verify-evidence`, `--generate-manifests`, `--self-check`, and `--execute-authorized` which **always refuses**. |
-| `tests/test_capacity_adapter.py` | 28 offline controls and negative controls. |
+| `tests/test_capacity_adapter.py` | 30 offline controls and negative controls. |
 
 ## Evidence identity (separate from code identity)
 
@@ -104,6 +113,6 @@ stops the case with zero retries, an unregistered URL and any socket connection 
   from controller/oracle memory. A worker/controller split is required before an authorized run, and the full-corpus oracle's own
   memory must be measured then. The gate arithmetic is implemented and tested; its meaning at scale is not yet qualified.
 * **Guest platform** is owner-deferred. The 4-GiB guest, swap-disabled evidence and VM identity are not captured here.
-* **Repair SHA.** The adapter runs the production code in the checkout it is launched from. The authorized run must be pinned to
-  the repaired production candidate (E2), not `5d26ab0`, and re-pinned if ingestion or reconciliation changes.
+* **Repair SHA.** The adapter runs the production code in the checkout it is launched from and now refuses to call a self-check
+  passed unless that code is `240d3c0`'s. It must be re-pinned if ingestion or reconciliation changes again.
 * **JPM and XOM continuity** are excluded exactly as the frozen design states. No data was reacquired or invented.
