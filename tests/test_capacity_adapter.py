@@ -44,7 +44,10 @@ def test_mini_case_passes_all_operations_against_the_oracle(mods, tmp_path, inde
     assert result["process_termination_executed"] is False and result["retries"] == 0
     records = sorted((tmp_path / "case").glob("operation-*.json"))
     first, rollback = (json.loads(records[0].read_text()), json.loads(records[3].read_text()))
-    assert first["index_plan"] == "index_scan" and first["reconciled_without_change"] is True
+    assert (
+        first["index_plan"] == "index_scan"
+        and first["reconciled_without_change"] == first["tables"]
+    )
     assert (
         rollback["operation"] == "rollback"
         and rollback["rollback_publication_tables_unchanged"] is True
@@ -337,3 +340,91 @@ def test_oracle_facts_do_not_depend_on_observation_order(mods):
     random.Random(7).shuffle(observations)
     assert oracle.derive_facts(facts, "0000555555", filings) == baseline
     assert [row[0] for row in baseline] == sorted(row[0] for row in baseline)
+
+
+def test_first_data_read_is_the_index_first_lookup(mods, tmp_path):
+    spec = mods.capacity_corpus.mini_cases(history_rows=30)[0]
+    runner = mods.capacity_adapter.CaseRunner(spec, tmp_path / "case", diagnostic_index=True)
+    assert runner.run()["status"] == "passed"
+    for record in sorted((tmp_path / "case").glob("operation-*.json")):
+        read = json.loads(record.read_text())["first_data_read"]
+        assert "FROM financial_facts WHERE cik = ?" in read
+    selects = [s for s in runner.last_trace if s.lstrip().upper().startswith("SELECT")]
+    assert "FROM financial_facts WHERE cik = ?" in selects[0]
+    assert "FROM ingestion_runs" not in selects[0]
+
+
+def test_a_data_read_before_the_index_first_lookup_is_rejected(mods, tmp_path, monkeypatch):
+    """Discriminating control: the old ordering (created_at read first) must now fail."""
+    adapter = mods.capacity_adapter
+    spec = mods.capacity_corpus.mini_cases(history_rows=30)[0]
+    runner = adapter.CaseRunner(spec, tmp_path / "case", diagnostic_index=True)
+    assert runner.run()["status"] == "passed"
+    original = adapter.read_connection
+
+    def early_read(path, trace=None):
+        conn = original(path, trace)
+        conn.execute("SELECT run_id, created_at FROM ingestion_runs").fetchall()
+        return conn
+
+    monkeypatch.setattr(adapter, "read_connection", early_read)
+    now = adapter.datetime.now(adapter.UTC)
+    with pytest.raises(adapter.QualificationFailure, match="preceded the index-first"):
+        runner.verify("again", (now, now), target_cik="0000333333", profiles=tmp_path / "p")
+
+
+@pytest.mark.parametrize("final_operation_only", [False, True], ids=["first-op", "final-op"])
+def test_reconcile_that_returns_the_right_status_but_changes_data_is_rejected(
+    mods, tmp_path, monkeypatch, final_operation_only
+):
+    adapter = mods.capacity_adapter
+    spec = mods.capacity_corpus.mini_cases(history_rows=30)[0]
+    runner = adapter.CaseRunner(spec, tmp_path / "case", diagnostic_index=True)
+    final = mods.capacity_recipes.run_id(spec.case_id, "retry")
+    first = mods.capacity_recipes.run_id(spec.case_id, "initial")
+    original = adapter.ingestion.IngestionRepository.reconcile_run
+
+    def mutating(self, run_id):
+        status = original(self, run_id)
+        if run_id == (final if final_operation_only else first):
+            with self._database.session() as conn:
+                conn.execute(
+                    "UPDATE financial_facts SET value = value + 1 WHERE cik = '0000111111'"
+                )
+        return status
+
+    monkeypatch.setattr(adapter.ingestion.IngestionRepository, "reconcile_run", mutating)
+    result = runner.run()
+    assert result["status"] == "failed"
+    assert "changed stored state" in result["failure"]
+    assert result["operations_completed"] == (4 if final_operation_only else 0)
+
+
+def test_checksum_list_must_match_the_pinned_entries_exactly(mods, tmp_path, monkeypatch):
+    evidence = mods.capacity_evidence
+    package = tmp_path / "package"
+    package.mkdir()
+    names = ("a.txt", "b.txt")
+    for name in names:
+        (package / name).write_text(name)
+    digests = {n: evidence.sha256_file(package / n) for n in names}
+    monkeypatch.setattr(evidence, "PACKAGE_SHA256", digests)
+    lines = [f"{d}  {n}" for n, d in digests.items()]
+
+    def write(entries):
+        (package / "SHA256SUMS").write_text("\n".join(entries) + "\n")
+
+    write(lines)
+    assert evidence.verify_review_package(package) == digests
+    write(lines[:1])  # a removed entry was silently accepted before
+    with pytest.raises(evidence.EvidenceError, match="missing"):
+        evidence.verify_review_package(package)
+    write([*lines, lines[0]])
+    with pytest.raises(evidence.EvidenceError, match="Duplicate"):
+        evidence.verify_review_package(package)
+    write([*lines, f"{digests['a.txt']}  c.txt"])
+    with pytest.raises(evidence.EvidenceError, match="extra"):
+        evidence.verify_review_package(package)
+    write([lines[0], f"{'0' * 64}  b.txt"])
+    with pytest.raises(evidence.EvidenceError, match="disagrees"):
+        evidence.verify_review_package(package)

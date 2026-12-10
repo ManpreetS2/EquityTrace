@@ -17,7 +17,7 @@ Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38). Only `scripts/` and `
 | `scripts/capacity_adapter.py` | The case runner: fresh DB, 5,000 failed audit rows, setup publications, target operations, verification and gates. |
 | `scripts/capacity_corpus.py` | Builds `CaseSpec`s from the verified private snapshot (lazy, one issuer at a time) and from tiny stand-ins for controls. |
 | `scripts/qualify_sec_capacity.py` | CLI: `--plan`, `--verify-evidence`, `--generate-manifests`, `--self-check`, and `--execute-authorized` which **always refuses**. |
-| `tests/test_capacity_adapter.py` | 23 offline controls and negative controls. |
+| `tests/test_capacity_adapter.py` | 28 offline controls and negative controls. |
 
 ## Evidence identity (separate from code identity)
 
@@ -29,7 +29,8 @@ Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38). Only `scripts/` and `
 
 `--verify-evidence` re-hashed the eleven package files and all 75 snapshot manifest entries, and re-checked the 24 decoded
 responses against `acquisition.json`. All matched. Evidence paths inside this checkout are refused, so corpus bytes cannot be
-committed by accident. Hashes are public; corpus content is not.
+committed by accident. The outer `SHA256SUMS` must list exactly the pinned entries: a missing, duplicate or extra entry is rejected. Hashes are public;
+corpus content is not.
 
 ## The independent oracle
 
@@ -44,13 +45,15 @@ fact ID but differ raise `OracleAmbiguity` instead of letting an arbitrary order
 
 Per operation the runner checks:
 
-* a fresh read-only reopen, with the first data read profiled and checked for an actual `Index Scan` on `financial_facts`;
+* a fresh read-only reopen whose **first data statement** is the profiled `financial_facts WHERE cik = ?` lookup, checked for an actual
+  `Index Scan` (every statement is traced and the run fails if any data read precedes it; the `created_at` read comes after);
 * complete-state digests of every table against the oracle (the unfiltered scan view);
 * each issuer's selective `WHERE cik = ?` views against the oracle, which also proves unrelated issuers are unchanged;
 * PIT boundary counts (before the first, at the first, at the last `available_at`);
 * a planned rollback leaves the four publication tables identical to their pre-operation digests, including persistence
   timestamps, and adds exactly the failed candidate row;
-* `reconcile_run` returns the expected terminal status and changes nothing.
+* `reconcile_run` returns the expected terminal status **and** every table digest (all columns) is identical before and after it;
+  a reconcile that returns the right status but alters data fails, including on the final operation.
 
 If the diagnostic planner threshold is not set and no index plan is observed, the case is **INCONCLUSIVE**, never a pass.
 

@@ -78,12 +78,19 @@ def verify_review_package(review: Path) -> dict[str, str]:
     sums = review / "SHA256SUMS"
     if not sums.is_file():
         raise EvidenceError("Missing review package SHA256SUMS")
-    listed = {}
+    listed: dict[str, str] = {}
     for line in sums.read_text(encoding="utf-8").splitlines():
         digest, _, name = line.partition("  ")
+        if name in listed:
+            raise EvidenceError(f"Duplicate SHA256SUMS entry: {name}")
         listed[name] = digest
+    missing, extra = set(PACKAGE_SHA256) - set(listed), set(listed) - set(PACKAGE_SHA256)
+    if missing or extra:
+        raise EvidenceError(
+            f"SHA256SUMS entries differ: missing {sorted(missing)}, extra {sorted(extra)}"
+        )
     for name, digest in listed.items():
-        if name in seen and seen[name] != digest:
+        if seen[name] != digest:
             raise EvidenceError(f"SHA256SUMS disagrees with the pinned hash: {name}")
     return seen
 

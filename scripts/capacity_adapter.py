@@ -151,10 +151,33 @@ def ticker_map(sources: list[IssuerSource]) -> bytes:
     return json.dumps(entries).encode("utf-8")
 
 
-def read_connection(path: Path) -> duckdb.DuckDBPyConnection:
+class TracedConnection:
+    """Delegates to a DuckDB connection and records each statement, so order is checkable."""
+
+    def __init__(self, conn: duckdb.DuckDBPyConnection, trace: list[str]) -> None:
+        self._conn = conn
+        self._trace = trace
+
+    def execute(self, sql: str, params: object = None):
+        self._trace.append(sql)
+        return self._conn.execute(sql) if params is None else self._conn.execute(sql, params)
+
+    def __getattr__(self, name: str):
+        return getattr(self._conn, name)
+
+
+def first_data_read(trace: list[str]) -> str | None:
+    """The first statement that is not session configuration (SET/PRAGMA)."""
+    for sql in trace:
+        if not sql.lstrip().upper().startswith(("SET ", "PRAGMA ")):
+            return sql
+    return None
+
+
+def read_connection(path: Path, trace: list[str] | None = None):
     conn = duckdb.connect(str(path), read_only=True)
     conn.execute("SET TimeZone='UTC'")
-    return conn
+    return conn if trace is None else TracedConnection(conn, trace)
 
 
 def db_digests(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
@@ -341,9 +364,10 @@ class CaseRunner:
         isolation."""
         profiles.mkdir(parents=True, exist_ok=True)
         report: dict = {"label": label}
-        conn = read_connection(self.db.path)
+        trace: list[str] = []
+        self.last_trace = trace
+        conn = read_connection(self.db.path, trace)
         try:
-            created = self._check_created(conn, window)
             if target_cik is not None:
                 conn.execute("PRAGMA enable_profiling='json'")
                 if self.diagnostic_index:
@@ -370,6 +394,13 @@ class CaseRunner:
                 conn.execute("PRAGMA disable_profiling")
                 conn.execute("SET index_scan_max_count=0")
                 conn.execute("SET index_scan_percentage=0")
+            if target_cik is not None:
+                first_read = first_data_read(trace) or ""
+                report["first_data_read"] = first_read
+                if "FROM financial_facts WHERE cik = ?" not in first_read:
+                    raise QualificationFailure("A data read preceded the index-first lookup")
+            # Only after the profiled index-first lookup: nothing else reads data before it.
+            created = self._check_created(conn, window)
             actual = db_digests(conn)
             expected = {t: self.expected.digest(t, run_created=created) for t in TABLES}
             for table in TABLES:
@@ -418,14 +449,30 @@ class CaseRunner:
             result[name] = actual
         return result
 
-    def _reconcile(self, identity: str, expected_status: str) -> None:
-        """Verify-before-mutation first; reconcile must then agree and change nothing for a
-        terminal run."""
+    def _state(self) -> dict[str, dict]:
+        conn = read_connection(self.db.path)
+        try:
+            return db_digests(conn)
+        finally:
+            conn.close()
+
+    def _reconcile(self, identity: str, expected_status: str) -> dict[str, dict]:
+        """Reconcile must return the expected status AND leave every table exactly as it was.
+
+        The state is digested before and after (all five tables, all columns, including persistence
+        timestamps); equal status with changed data is a failure.
+        """
+        before = self._state()
         status = ingestion.IngestionRepository(self.db).reconcile_run(identity)
         if status != expected_status:
             raise QualificationFailure(
                 f"reconcile_run({identity}) returned {status}, expected {expected_status}"
             )
+        after = self._state()
+        if after != before:
+            changed = [t for t in TABLES if after[t] != before[t]]
+            raise QualificationFailure(f"reconcile_run({identity}) changed stored state: {changed}")
+        return after
 
     # ----- the case -----
     def run(self) -> dict:
@@ -490,8 +537,12 @@ class CaseRunner:
                     "Rollback changed a publication table, including persistence timestamps"
                 )
             report["rollback_publication_tables_unchanged"] = True
-        self._reconcile(identity, "failed" if rollback else "success")
-        report["reconciled_without_change"] = True
+        after = self._reconcile(identity, "failed" if rollback else "success")
+        report["reconciled_without_change"] = {
+            t: {"rows": after[t]["rows"], "sha256": after[t]["sha256"]} for t in TABLES
+        }
+        if report["reconciled_without_change"] != report["tables"]:
+            raise QualificationFailure("State after reconciliation differs from the verified state")
         report["operation"] = operation
         report["ordinal"] = ordinal
         report["run_id"] = identity
