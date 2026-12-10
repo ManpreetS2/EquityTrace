@@ -10,28 +10,30 @@ replaced by this wrapper.
 Every operation is verified against the independent oracle in `capacity_oracle`, never against
 the database it wrote.
 
-Measurement scope: this runner is single-process, so its RSS includes the oracle. That is
-acceptable for the offline
-controls it is used for here. The frozen resource gate for an authorized capacity run (worker
-RSS separate from the
-controller/oracle) requires a worker/controller split that is NOT implemented in this change;
-see the review notes.
+Process model. The accepted single-process mode (`InProcessExecutor`) runs the production
+operations inside the controller process, so its RSS includes the oracle; it is only for the
+offline controls. An authorized capacity run uses `capacity_split.WorkerExecutor`: production
+ingest and reconcile run in a separate WORKER process (`capacity_worker.py`), while this
+controller builds the pinned inputs, derives the independent expected state, verifies the
+database read-only between worker commands and applies the gates. Worker peak RSS is the worker
+process's own memory with nothing genuine excluded; controller memory is reported next to it and
+included in the guest-level assessment.
 """
 
 from __future__ import annotations
 
 import bisect
 import json
+import os
 import time
 import types
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
 
 import duckdb
+from capacity_ingest import IngestInputs, frozen_datetime, run_ingest, run_reconcile  # noqa: F401
 from capacity_oracle import (
     COLUMNS,
     ORDER_BY,
@@ -51,24 +53,11 @@ from capacity_recipes import (
     persisted_time,
     run_id,
 )
-from capacity_transport import OfflineSecTransport, network_blocked
 from qualify_sec_memory import process_memory
 from sec_recovery_checks import digest_query, index_nodes, profiled_query, write_json
 
-from equitytrace.config import Settings
 from equitytrace.database import Database
-from equitytrace.repositories import facts as facts_module
-from equitytrace.repositories import filings as filings_module
-from equitytrace.repositories import (
-    ingestion,
-)
-from equitytrace.repositories import (
-    issuers as issuers_module,
-)
-from equitytrace.repositories import (
-    securities as securities_module,
-)
-from equitytrace.sec.client import SecClient
+from equitytrace.repositories import ingestion  # noqa: F401  (tests patch production through it)
 
 GATES = {"worker_peak_rss_bytes": 1024**3, "operation_seconds": 300.0, "case_seconds": 3600.0}
 FACT_BATCH = 2000
@@ -100,22 +89,6 @@ class CaseSpec:
     background: tuple[IssuerSource, ...]
     repeats: int = 0
     history_rows: int = HISTORY_ROWS
-
-
-def frozen_datetime(clock: types.SimpleNamespace) -> type:
-    """A datetime whose now() is the operation's frozen persistence time but which still passes
-    isinstance checks."""
-
-    class Meta(type):
-        def __instancecheck__(cls, instance: object) -> bool:
-            return isinstance(instance, datetime)
-
-    class FrozenDatetime(datetime, metaclass=Meta):
-        @classmethod
-        def now(cls, tz=None):  # type: ignore[override]
-            return clock.at if tz is None else clock.at.astimezone(tz)
-
-    return FrozenDatetime
 
 
 def archive_order(primary: dict) -> list[str]:
@@ -192,6 +165,56 @@ def db_digests(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
     return result
 
 
+def valid_bytes(value: object) -> bool:
+    """A usable memory reading: a positive integer, never bool/None/zero/negative/float."""
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+class InProcessExecutor:
+    """Production operations inside the controller process. RSS therefore includes the oracle:
+    acceptable for offline controls, never for an authorized run (`independent_measurement` is
+    False and `capacity_execute` refuses this executor)."""
+
+    scope = "single_process_includes_oracle"
+    independent_measurement = False
+
+    def __init__(
+        self, directory: Path, memory: Callable[[], tuple[int, int]] = process_memory
+    ) -> None:
+        self.directory = directory
+        self.memory = memory
+
+    @property
+    def database_path(self) -> Path:
+        return self.directory / "case.duckdb"
+
+    def ingest(
+        self,
+        inputs: IngestInputs,
+        identity: str,
+        at: datetime,
+        rollback_batch: int | None,
+    ) -> dict:
+        return run_ingest(self.database_path, self.directory, inputs, identity, at, rollback_batch)
+
+    def reconcile(self, identity: str) -> str:
+        return run_reconcile(self.database_path, identity)
+
+    def measure(self) -> dict:
+        rss, peak = self.memory()
+        return {
+            "worker_pid": os.getpid(),
+            "worker_rss_bytes": rss,
+            "worker_peak_rss_bytes": peak,
+            "controller_pid": os.getpid(),
+            "controller_rss_bytes": rss,
+            "controller_peak_rss_bytes": peak,
+        }
+
+    def finish(self) -> dict:
+        return {"scope": self.scope, "worker_os_peak_rss_bytes": None, "os_peak_expected": False}
+
+
 @dataclass
 class CaseRunner:
     spec: CaseSpec
@@ -199,9 +222,12 @@ class CaseRunner:
     diagnostic_index: bool = False
     gates: dict = field(default_factory=lambda: dict(GATES))
     memory: Callable[[], tuple[int, int]] = process_memory
+    executor: object | None = None
 
     def __post_init__(self) -> None:
         self.db = Database(self.directory / "case.duckdb")
+        if self.executor is None:
+            self.executor = InProcessExecutor(self.directory, self.memory)
         self.expected = ExpectedState()
         self.observed_created: dict[str, datetime] = {}
         self.records: list[dict] = []
@@ -229,60 +255,16 @@ class CaseRunner:
         )
 
     # ----- one operation -----
-    def _ingest(
-        self,
-        source: IssuerSource,
-        operation: str,
-        identity: str,
-        at: datetime,
-        rollback_batch: int | None,
-    ):
-        self.clock.at = at
-        transport = OfflineSecTransport()
-        transport.register_ticker_map(ticker_map(self.sources))
-        transport.register_issuer(
-            source.cik,
-            source.primary(operation),
-            source.facts(operation),
-            source.archives(operation),
+    def _inputs(self, source: IssuerSource, operation: str) -> IngestInputs:
+        """The pinned bytes for one operation; built here, served by whichever process ingests."""
+        return IngestInputs(
+            ticker=source.ticker,
+            cik=source.cik,
+            ticker_map=ticker_map(self.sources),
+            primary=source.primary(operation),
+            facts=source.facts(operation),
+            archives=source.archives(operation),
         )
-        settings = Settings(
-            _env_file=None,
-            sec_email="capacity-qualification@example.invalid",
-            enable_cache=False,
-            cache_dir=self.directory / "no-cache",
-            max_requests_per_second=9.9,
-        )
-        count = 0
-        original = facts_module._insert_fact_columns
-
-        def inject(conn, columns):
-            nonlocal count
-            original(conn, columns)
-            count += 1
-            if rollback_batch is not None and count == rollback_batch:
-                raise RuntimeError(ROLLBACK_MESSAGE)
-
-        fake_datetime = frozen_datetime(self.clock)
-        fake_uuid = types.SimpleNamespace(uuid4=lambda: types.SimpleNamespace(hex=identity))
-        with ExitStack() as stack, network_blocked():
-            for module in (
-                ingestion,
-                issuers_module,
-                securities_module,
-                filings_module,
-                facts_module,
-            ):
-                stack.enter_context(patch.object(module, "datetime", fake_datetime))
-            stack.enter_context(patch("equitytrace.models.datetime", fake_datetime))
-            stack.enter_context(patch.object(ingestion, "uuid", fake_uuid))
-            stack.enter_context(patch.object(facts_module, "_insert_fact_columns", inject))
-            client = SecClient(settings, transport=transport)
-            try:
-                repository = ingestion.IngestionRepository(self.db)
-                return repository.ingest_ticker(client, source.ticker)
-            finally:
-                client.close()
 
     def _publish(
         self, source: IssuerSource, operation: str, identity: str, at: datetime, *, rollback: bool
@@ -301,14 +283,16 @@ class CaseRunner:
                 for obs in p["units"].values()
             )
             batches = 1 if facts_total <= FACT_BATCH else 2
+        inputs = self._inputs(source, operation)
         started = datetime.now(UTC)
         outcome = "success"
-        try:
-            self._ingest(source, operation, identity, at, batches or None)
-        except ingestion.IngestionError as error:
-            if not rollback or ROLLBACK_MESSAGE not in str(error):
-                raise
+        result = self.executor.ingest(inputs, identity, at, batches or None)
+        if result["status"] == "ingestion_error":
+            if not rollback or ROLLBACK_MESSAGE not in result["message"]:
+                raise QualificationFailure(f"Ingestion failed: {result['message']}")
             outcome = "planned_rollback"
+        elif result["status"] != "success":
+            raise QualificationFailure(f"Unexpected ingest status: {result['status']!r}")
         finished = datetime.now(UTC)
         if rollback:
             if outcome != "planned_rollback":
@@ -463,7 +447,7 @@ class CaseRunner:
         timestamps); equal status with changed data is a failure.
         """
         before = self._state()
-        status = ingestion.IngestionRepository(self.db).reconcile_run(identity)
+        status = self.executor.reconcile(identity)
         if status != expected_status:
             raise QualificationFailure(
                 f"reconcile_run({identity}) returned {status}, expected {expected_status}"
@@ -497,7 +481,12 @@ class CaseRunner:
                 self._operation(operation, TARGET_ORDINAL + offset)
         except Exception as error:
             failure = f"{type(error).__name__}: {error}"
-        return self._finish(started, failure)
+        try:
+            final = self.executor.finish()
+        except Exception as error:  # a worker that cannot be closed or measured fails closed
+            final = {"error": f"{type(error).__name__}: {error}"}
+            failure = failure or f"worker finish failed: {final['error']}"
+        return self._finish(started, failure, final)
 
     def _operation(self, operation: str, ordinal: int) -> None:
         began = time.perf_counter()
@@ -548,12 +537,31 @@ class CaseRunner:
         report["run_id"] = identity
         report["rollback_batch"] = published["rollback_batch"]
         report["seconds"] = time.perf_counter() - began
-        report["rss_bytes"], report["peak_rss_bytes"] = self.memory()
+        measured = self.executor.measure()
+        report.update(measured)
+        report["rss_bytes"] = measured.get("worker_rss_bytes")
+        report["peak_rss_bytes"] = measured.get("worker_peak_rss_bytes")
+        report["measurement_scope"] = self.executor.scope
         self.records.append(report)
         write_json(self.directory / f"operation-{len(self.records):02d}-{operation}.json", report)
 
-    def _finish(self, started: float, failure: str | None) -> dict:
-        peak = max((r["peak_rss_bytes"] for r in self.records), default=0)
+    def _finish(self, started: float, failure: str | None, final: dict | None = None) -> dict:
+        final = final or {}
+        problems = self._measurement_problems(final)
+        worker_peaks = [
+            r["worker_peak_rss_bytes"]
+            for r in self.records
+            if valid_bytes(r.get("worker_peak_rss_bytes"))
+        ]
+        controller_peaks = [
+            r["controller_peak_rss_bytes"]
+            for r in self.records
+            if valid_bytes(r.get("controller_peak_rss_bytes"))
+        ]
+        if valid_bytes(final.get("worker_os_peak_rss_bytes")):
+            worker_peaks.append(final["worker_os_peak_rss_bytes"])
+        peak = max(worker_peaks, default=0)
+        controller_peak = max(controller_peaks, default=0)
         slowest = max((r["seconds"] for r in self.records), default=0.0)
         elapsed = time.perf_counter() - started
         breaches = []
@@ -563,6 +571,8 @@ class CaseRunner:
             breaches.append("operation_seconds")
         if elapsed > self.gates["case_seconds"]:
             breaches.append("case_seconds")
+        if problems:
+            breaches.append("measurement_missing_or_invalid")
         absent = [r["label"] for r in self.records if r.get("index_plan") == "absent"]
         expected_operations = len(operation_ids(self.spec.case_id, self.spec.repeats))
         if failure or breaches:
@@ -571,15 +581,22 @@ class CaseRunner:
             status = "inconclusive"
         else:
             status = "passed"
+        same_process = self.executor.scope == InProcessExecutor.scope
         result = {
             "case_id": self.spec.case_id,
             "status": status,
             "failure": failure,
             "gate_breaches": breaches,
+            "measurement_problems": problems,
             "index_plan_absent_for": absent,
             "operations_completed": len(self.records),
             "operations_expected": expected_operations,
             "peak_rss_bytes": peak,
+            "worker_peak_rss_bytes": peak,
+            "controller_peak_rss_bytes": controller_peak,
+            "guest_level_rss_upper_bound_bytes": peak if same_process else peak + controller_peak,
+            "measurement_scope": self.executor.scope,
+            "measurement_final": final,
             "slowest_operation_seconds": slowest,
             "case_seconds": elapsed,
             "gates": self.gates,
@@ -588,3 +605,22 @@ class CaseRunner:
         }
         write_json(self.directory / "result.json", result)
         return result
+
+    def _measurement_problems(self, final: dict) -> list[str]:
+        """Missing, zero or inconsistent readings are failures, never silently skipped."""
+        problems = []
+        for record in self.records:
+            for key in ("worker_peak_rss_bytes", "worker_rss_bytes", "controller_peak_rss_bytes"):
+                if not valid_bytes(record.get(key)):
+                    problems.append(f"{record['label']}: {key} missing or invalid")
+            if self.executor.scope != InProcessExecutor.scope and (
+                record.get("worker_pid") == record.get("controller_pid")
+            ):
+                problems.append(f"{record['label']}: worker and controller share a process id")
+        if "error" in final:
+            problems.append(final["error"])
+        elif final.get("os_peak_expected") and not valid_bytes(
+            final.get("worker_os_peak_rss_bytes")
+        ):
+            problems.append("worker OS-reported peak RSS missing")
+        return problems
