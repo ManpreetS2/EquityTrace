@@ -64,6 +64,7 @@ class IngestInputs:
     primary: bytes
     facts: bytes
     archives: dict[str, bytes]
+    encoded: bool = False  # True: every body is already the gzip entity (staged by the controller)
 
 
 def run_ingest(
@@ -77,7 +78,7 @@ def run_ingest(
     """Run one production ingest. Returns {"status": "success"} or
     {"status": "ingestion_error", "message": ...}; any other exception propagates."""
     clock = types.SimpleNamespace(at=at)
-    transport = OfflineSecTransport()
+    transport = OfflineSecTransport(pre_encoded=inputs.encoded)
     transport.register_ticker_map(inputs.ticker_map)
     transport.register_issuer(inputs.cik, inputs.primary, inputs.facts, inputs.archives)
     settings = Settings(
@@ -120,7 +121,3 @@ def run_ingest(
         finally:
             client.close()
     return {"status": "success"}
-
-
-def run_reconcile(database_path: Path, identity: str) -> str:
-    return ingestion.IngestionRepository(Database(database_path)).reconcile_run(identity)

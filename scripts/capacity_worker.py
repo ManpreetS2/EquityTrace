@@ -49,6 +49,7 @@ def read_inputs(request: dict):
             raise ValueError(f"Unsafe archive name: {name!r}")
         archives[name] = (root / "archives" / name).read_bytes()
     return IngestInputs(
+        encoded=True,
         ticker=request["ticker"],
         cik=request["cik"],
         ticker_map=(root / "ticker-map.json").read_bytes(),
@@ -59,7 +60,8 @@ def read_inputs(request: dict):
 
 
 def handle(request: dict) -> dict:
-    from capacity_ingest import run_ingest, run_reconcile
+    import capacity_reads
+    from capacity_ingest import run_ingest
 
     command = request["command"]
     if command == "ingest":
@@ -72,8 +74,13 @@ def handle(request: dict) -> dict:
             datetime.fromisoformat(request["at"]),
             request["rollback_batch"],
         )
+    database = Path(request["database"])
+    if command == "read_state":
+        return {"state": capacity_reads.read_state(database, request["request"])}
+    if command == "digests":
+        return {"digests": capacity_reads.digests(database, tuple(request["tables"]))}
     if command == "reconcile":
-        return {"status": run_reconcile(Path(request["database"]), request["identity"])}
+        return {"reconciled": capacity_reads.reconcile_checked(database, request["identity"])}
     raise ValueError(f"Unknown command: {command!r}")
 
 
@@ -109,7 +116,18 @@ def main() -> int:
                 reply({"ok": True, "command": "shutdown"}, started)
                 return 0
             if request.get("command") == "hello":
-                reply({"ok": True, "command": "hello", "platform": sys.platform}, started)
+                import equitytrace
+
+                reply(
+                    {
+                        "ok": True,
+                        "command": "hello",
+                        "platform": sys.platform,
+                        "equitytrace_file": str(Path(equitytrace.__file__).resolve()),
+                        "python": sys.version.split()[0],
+                    },
+                    started,
+                )
                 continue
             try:
                 result = handle(request)

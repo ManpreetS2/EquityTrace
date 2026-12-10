@@ -34,9 +34,12 @@ class OfflineSecTransport(httpx.BaseTransport):
     """Serve registered URL -> bytes. `gzip_encode` serves gzip entities so httpx's decoder is
     exercised."""
 
-    def __init__(self, *, gzip_encode: bool = True) -> None:
+    def __init__(self, *, gzip_encode: bool = True, pre_encoded: bool = False) -> None:
+        """`pre_encoded` serves the registered bytes AS the gzip entity (as a network body would
+        arrive), so a separate worker process holds only the encoded bytes and never both forms."""
         self._responses: dict[str, bytes] = {}
-        self._gzip = gzip_encode
+        self._gzip = gzip_encode and not pre_encoded
+        self._pre_encoded = pre_encoded
         self.requested: list[str] = []
 
     def register(self, url: str, body: bytes) -> None:
@@ -62,6 +65,8 @@ class OfflineSecTransport(httpx.BaseTransport):
         headers = {"Content-Type": "application/json"}
         if self._gzip:
             body = gzip.compress(body, compresslevel=1, mtime=0)
+            headers["Content-Encoding"] = "gzip"
+        elif self._pre_encoded:
             headers["Content-Encoding"] = "gzip"
         return httpx.Response(200, headers=headers, content=body, request=request)
 
