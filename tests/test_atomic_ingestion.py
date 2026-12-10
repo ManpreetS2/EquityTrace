@@ -482,3 +482,26 @@ def test_existing_file_reopen_and_initialize_compatible(db, sec_client, publishe
     assert state(reopened) == before
     ingestion.IngestionRepository(reopened).ingest_ticker(sec_client, "AAPL")
     assert state(reopened, timestamps=False) == state(db, timestamps=False)
+
+
+@pytest.mark.parametrize("fiscal_year", [2**40, 10**20])
+def test_unstorable_fiscal_year_publishes_nothing(
+    db, sec_client, published, monkeypatch, fiscal_year
+):
+    # Neither fits the INTEGER column. Normalization does not range-check it, so
+    # the insert must reject it and roll the whole replacement back.
+    before = state(db)
+    change_evidence(monkeypatch)
+    company_facts = ingestion.fetch_company_facts
+
+    def oversized(*args):
+        payload = company_facts(*args)
+        concept = next(iter(next(iter(payload["facts"].values())).values()))
+        next(iter(concept["units"].values()))[0]["fy"] = fiscal_year
+        return payload
+
+    monkeypatch.setattr(ingestion, "fetch_company_facts", oversized)
+    with pytest.raises(ingestion.IngestionError):
+        published.ingest_ticker(sec_client, "AAPL")
+    assert state(db) == before
+    assert statuses(db) == ["success", "failed"]
