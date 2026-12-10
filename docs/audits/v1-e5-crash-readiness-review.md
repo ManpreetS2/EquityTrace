@@ -116,13 +116,15 @@ From a clean checkout of the reviewed harness commit (a descendant of `240d3c0` 
 
 ```
 uv sync --all-groups --locked
-uv run python scripts/qualify_sec_recovery.py --plan                        > plan.json
+uv run python scripts/qualify_sec_recovery.py --plan                        > <NEW_DIR_PLAN>/plan.json
 uv run python scripts/qualify_sec_recovery.py --self-check --output <NEW_DIR_A>
 # only after written owner authorization naming the harness commit and `src_tree`, the platform and <NEW_DIR_B>:
 uv run python scripts/qualify_sec_recovery.py --execute-authorized --output <NEW_DIR_B>
 ```
 
-Both output paths must not exist. One authorized invocation schedules exactly six case databases and
+`<NEW_DIR_PLAN>` is a new directory outside the checkout; `plan.json` is an evidence artifact kept there so the
+checkout stays clean (never redirect into the repository, which would make `git.dirty` true and fail precondition 2).
+Both `<NEW_DIR_A>` and `<NEW_DIR_B>` must not exist. One authorized invocation schedules exactly six case databases and
 at most six worker terminations. It stops on the first failed observation.
 
 **Authorization text the owner must supply** (a template; filling it in is the owner's decision, not mine):
