@@ -271,3 +271,21 @@ def test_failure_manifest_preserved_without_termination(harness, tmp_path, monke
         "src/equitytrace/sec/validation.py"
         in json.loads((root / "environment.json").read_text())["source_sha256"]
     )
+
+
+def test_environment_records_git_provenance(harness, tmp_path):
+    """A qualification run must say which commit it ran and whether the tree was clean."""
+    provenance = harness.git_provenance()
+    assert set(provenance) == {"head", "dirty", "dirty_paths"}
+    if provenance["head"] is not None:
+        assert len(provenance["head"]) == 40
+        assert isinstance(provenance["dirty"], bool)
+    root = tmp_path / "new"
+    harness.run(root, self_check=True)
+    environment = json.loads((root / "environment.json").read_text())
+    assert environment["git"] == {
+        "head": environment["git"]["head"],
+        "dirty": environment["git"]["dirty"],
+        "dirty_paths": environment["git"]["dirty_paths"],
+    }
+    assert environment["termination_authorized"] is False

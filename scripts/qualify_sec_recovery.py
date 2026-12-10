@@ -352,6 +352,32 @@ def source_hashes():
     return {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in paths}
 
 
+def git_provenance():
+    """Record the checked-out commit and whether the tree is dirty; never fails the run."""
+    root = SCRIPT.parents[1]
+
+    def git(*args):
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(root), *args],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout.strip()
+
+    head = git("rev-parse", "HEAD")
+    status = git("status", "--porcelain", "--untracked-files=all")
+    return {
+        "head": head,
+        "dirty": None if status is None else bool(status),
+        "dirty_paths": None if status is None else status.splitlines()[:50],
+    }
+
+
 def run(root, *, execute_authorized=False, self_check=False):
     existed = root.exists()
     try:
@@ -378,6 +404,7 @@ def _run_matrix(root, *, execute_authorized=False, self_check=False):
             "duckdb": duckdb.__version__,
             "harness_sha256": hashlib.sha256(SCRIPT.read_bytes()).hexdigest(),
             "source_sha256": source_hashes(),
+            "git": git_provenance(),
             "termination_authorized": execute_authorized,
         },
     )
