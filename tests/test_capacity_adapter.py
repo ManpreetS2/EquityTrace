@@ -360,14 +360,15 @@ def test_a_data_read_before_the_index_first_lookup_is_rejected(mods, tmp_path, m
     spec = mods.capacity_corpus.mini_cases(history_rows=30)[0]
     runner = adapter.CaseRunner(spec, tmp_path / "case", diagnostic_index=True)
     assert runner.run()["status"] == "passed"
-    original = adapter.read_connection
+    reads = importlib.import_module("capacity_reads")
+    original = reads.read_connection
 
     def early_read(path, trace=None):
         conn = original(path, trace)
         conn.execute("SELECT run_id, created_at FROM ingestion_runs").fetchall()
         return conn
 
-    monkeypatch.setattr(adapter, "read_connection", early_read)
+    monkeypatch.setattr(reads, "read_connection", early_read)
     now = adapter.datetime.now(adapter.UTC)
     with pytest.raises(adapter.QualificationFailure, match="preceded the index-first"):
         runner.verify("again", (now, now), target_cik="0000333333", profiles=tmp_path / "p")

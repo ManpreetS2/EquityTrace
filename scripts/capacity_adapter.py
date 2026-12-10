@@ -32,11 +32,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import duckdb
-from capacity_ingest import IngestInputs, frozen_datetime, run_ingest, run_reconcile  # noqa: F401
+import capacity_reads
+from capacity_ingest import IngestInputs, frozen_datetime, run_ingest  # noqa: F401
 from capacity_oracle import (
     COLUMNS,
-    ORDER_BY,
     TABLES,
     ExpectedState,
     cik10,
@@ -54,7 +53,7 @@ from capacity_recipes import (
     run_id,
 )
 from qualify_sec_memory import process_memory
-from sec_recovery_checks import digest_query, index_nodes, profiled_query, write_json
+from sec_recovery_checks import write_json
 
 from equitytrace.database import Database
 from equitytrace.repositories import ingestion  # noqa: F401  (tests patch production through it)
@@ -124,45 +123,14 @@ def ticker_map(sources: list[IssuerSource]) -> bytes:
     return json.dumps(entries).encode("utf-8")
 
 
-class TracedConnection:
-    """Delegates to a DuckDB connection and records each statement, so order is checkable."""
-
-    def __init__(self, conn: duckdb.DuckDBPyConnection, trace: list[str]) -> None:
-        self._conn = conn
-        self._trace = trace
-
-    def execute(self, sql: str, params: object = None):
-        self._trace.append(sql)
-        return self._conn.execute(sql) if params is None else self._conn.execute(sql, params)
-
-    def __getattr__(self, name: str):
-        return getattr(self._conn, name)
-
-
-def first_data_read(trace: list[str]) -> str | None:
-    """The first statement that is not session configuration (SET/PRAGMA)."""
-    for sql in trace:
-        if not sql.lstrip().upper().startswith(("SET ", "PRAGMA ")):
-            return sql
-    return None
-
-
-def read_connection(path: Path, trace: list[str] | None = None):
-    conn = duckdb.connect(str(path), read_only=True)
-    conn.execute("SET TimeZone='UTC'")
-    return conn if trace is None else TracedConnection(conn, trace)
-
-
-def db_digests(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
-    result = {}
-    for table in TABLES:
-        digest = digest_query(conn, f"SELECT * FROM {table} ORDER BY {ORDER_BY[table]}")
+def checked_digests(digests: dict[str, dict]) -> dict[str, dict]:
+    """Worker-produced digests must have exactly the columns the independent oracle knows."""
+    for table, digest in digests.items():
         if digest["columns"] != COLUMNS[table]:
             raise QualificationFailure(
                 f"{table} columns differ from the oracle's: {digest['columns']}"
             )
-        result[table] = digest
-    return result
+    return digests
 
 
 def valid_bytes(value: object) -> bool:
@@ -197,8 +165,14 @@ class InProcessExecutor:
     ) -> dict:
         return run_ingest(self.database_path, self.directory, inputs, identity, at, rollback_batch)
 
-    def reconcile(self, identity: str) -> str:
-        return run_reconcile(self.database_path, identity)
+    def read_state(self, request: dict) -> dict:
+        return capacity_reads.read_state(self.database_path, request)
+
+    def digests(self, tables: tuple[str, ...]) -> dict:
+        return capacity_reads.digests(self.database_path, tables)
+
+    def reconcile_checked(self, identity: str) -> dict:
+        return capacity_reads.reconcile_checked(self.database_path, identity)
 
     def measure(self) -> dict:
         rss, peak = self.memory()
@@ -317,14 +291,14 @@ class CaseRunner:
         }
 
     # ----- verification -----
-    def _check_created(self, conn, window: tuple[datetime, datetime]) -> dict[str, datetime]:
+    def _check_created(
+        self, created_rows: list, window: tuple[datetime, datetime]
+    ) -> dict[str, datetime]:
         """ingestion_runs.created_at is DB-clocked: first sighting must fall in the operation's
         wall window."""
         low, high = window[0] - timedelta(seconds=2), window[1] + timedelta(seconds=2)
-        rows = conn.execute(
-            "SELECT run_id, created_at FROM ingestion_runs WHERE run_id NOT LIKE 'historical-%'"
-        ).fetchall()
-        for identity, created in rows:
+        for identity, created_text in created_rows:
+            created = datetime.fromisoformat(created_text)
             if identity in self.observed_created:
                 if self.observed_created[identity] != created:
                     raise QualificationFailure(f"created_at of earlier run {identity} changed")
@@ -336,6 +310,16 @@ class CaseRunner:
                 self.observed_created[identity] = created
         return dict(self.observed_created)
 
+    def _pit_boundaries(self, cik: str) -> tuple[list[datetime], dict[str, datetime]]:
+        publication = self.expected.publications[cik]
+        times = sorted(row[12] for row in publication.facts)
+        first, last = times[0], times[-1]
+        return times, {
+            "before_first": first - timedelta(microseconds=1),
+            "at_first": first,
+            "at_last": last,
+        }
+
     def verify(
         self,
         label: str,
@@ -344,101 +328,72 @@ class CaseRunner:
         target_cik: str | None,
         profiles: Path,
     ) -> dict:
-        """Fresh read-only reopen; selective index-first view, full scans, oracle agreement, PIT,
-        isolation."""
+        """Fresh read-only reopen (in the executor's database process); selective index-first
+        view, full scans, oracle agreement, PIT, isolation. The reads happen where the executor
+        runs; the comparisons with the independent oracle happen here."""
         profiles.mkdir(parents=True, exist_ok=True)
         report: dict = {"label": label}
-        trace: list[str] = []
-        self.last_trace = trace
-        conn = read_connection(self.db.path, trace)
-        try:
-            if target_cik is not None:
-                conn.execute("PRAGMA enable_profiling='json'")
-                if self.diagnostic_index:
-                    conn.execute("SET index_scan_max_count=1000000")
-                first = profiled_query(
-                    conn,
-                    "SELECT * FROM financial_facts WHERE cik = ? ORDER BY fact_id",
-                    [target_cik],
-                    profiles / f"{label}-first-read.json",
-                )  # fmt: skip
-                nodes = index_nodes(json.loads((profiles / f"{label}-first-read.json").read_text()))
-                report["index_plan"] = (
-                    "index_scan"
-                    if any(
-                        n["extra_info"].get("Table", "").endswith("financial_facts") for n in nodes
-                    )
-                    else "absent"
-                )
-                report["diagnostic_index_threshold"] = self.diagnostic_index
-                if first != self.expected.digest_issuer("financial_facts", target_cik):
-                    raise QualificationFailure(
-                        "Selective indexed read disagrees with the independent oracle"
-                    )
-                conn.execute("PRAGMA disable_profiling")
-                conn.execute("SET index_scan_max_count=0")
-                conn.execute("SET index_scan_percentage=0")
-            if target_cik is not None:
-                first_read = first_data_read(trace) or ""
-                report["first_data_read"] = first_read
-                if "FROM financial_facts WHERE cik = ?" not in first_read:
-                    raise QualificationFailure("A data read preceded the index-first lookup")
-            # Only after the profiled index-first lookup: nothing else reads data before it.
-            created = self._check_created(conn, window)
-            actual = db_digests(conn)
-            expected = {t: self.expected.digest(t, run_created=created) for t in TABLES}
-            for table in TABLES:
-                if actual[table] != expected[table]:
-                    raise QualificationFailure(
-                        f"{table}: complete state differs from the independent oracle"
-                    )
-            report["tables"] = {
-                t: {"rows": actual[t]["rows"], "sha256": actual[t]["sha256"]} for t in TABLES
+        times: list[datetime] = []
+        boundaries: dict[str, datetime] = {}
+        if target_cik is not None:
+            times, boundaries = self._pit_boundaries(target_cik)
+        state = self.executor.read_state(
+            {
+                "target_cik": target_cik,
+                "profile": str(profiles / f"{label}-first-read.json"),
+                "diagnostic_index": self.diagnostic_index,
+                "publication_ciks": list(self.expected.publications),
+                "pit_boundaries": {name: value.isoformat() for name, value in boundaries.items()},
             }
-            for cik in self.expected.publications:
-                for table in ("issuers", "securities", "filings", "financial_facts"):
-                    selective = digest_query(
-                        conn,
-                        f"SELECT * FROM {table} WHERE cik = ? ORDER BY {ORDER_BY[table]}",
-                        [cik],
+        )
+        trace = state["trace"]
+        self.last_trace = trace
+        if target_cik is not None:
+            report["index_plan"] = state["index_plan"]
+            report["diagnostic_index_threshold"] = self.diagnostic_index
+            if state["first_read"] != self.expected.digest_issuer("financial_facts", target_cik):
+                raise QualificationFailure(
+                    "Selective indexed read disagrees with the independent oracle"
+                )
+            first_read = capacity_reads.first_data_read(trace) or ""
+            report["first_data_read"] = first_read
+            if "FROM financial_facts WHERE cik = ?" not in first_read:
+                raise QualificationFailure("A data read preceded the index-first lookup")
+        # Only after the profiled index-first lookup: nothing else read data before it.
+        created = self._check_created(state["created"], window)
+        actual = checked_digests(state["tables"])
+        expected = {t: self.expected.digest(t, run_created=created) for t in TABLES}
+        for table in TABLES:
+            if actual[table] != expected[table]:
+                raise QualificationFailure(
+                    f"{table}: complete state differs from the independent oracle"
+                )
+        report["tables"] = {
+            t: {"rows": actual[t]["rows"], "sha256": actual[t]["sha256"]} for t in TABLES
+        }
+        for cik in self.expected.publications:
+            for table in ("issuers", "securities", "filings", "financial_facts"):
+                if state["selective"][cik][table] != self.expected.digest_issuer(table, cik):
+                    raise QualificationFailure(
+                        f"{table} for {cik}: selective view differs from the oracle"
                     )
-                    if selective != self.expected.digest_issuer(table, cik):
-                        raise QualificationFailure(
-                            f"{table} for {cik}: selective view differs from the oracle"
-                        )
-            if target_cik is not None:
-                report["pit"] = self._pit(conn, target_cik)
-        finally:
-            conn.close()
+        if target_cik is not None:
+            report["pit"] = self._pit(state["pit"], times, boundaries)
         return report
 
-    def _pit(self, conn, cik: str) -> dict:
-        publication = self.expected.publications[cik]
-        times = sorted(row[12] for row in publication.facts)
-        first, last = times[0], times[-1]
-        probes = {
-            "before_first": first - timedelta(microseconds=1),
-            "at_first": first,
-            "at_last": last,
-        }
+    def _pit(self, counts: dict, times: list[datetime], boundaries: dict) -> dict:
         result = {}
-        for name, boundary in probes.items():
-            actual = conn.execute(
-                "SELECT count(*) FROM financial_facts WHERE cik = ? AND available_at <= ?",
-                [cik, boundary],
-            ).fetchone()[0]
+        for name, boundary in boundaries.items():
             expected = bisect.bisect_right(times, boundary)
-            if actual != expected:
-                raise QualificationFailure(f"PIT {name}: database {actual} != oracle {expected}")
-            result[name] = actual
+            if counts[name] != expected:
+                raise QualificationFailure(
+                    f"PIT {name}: database {counts[name]} != oracle {expected}"
+                )
+            result[name] = counts[name]
         return result
 
     def _state(self) -> dict[str, dict]:
-        conn = read_connection(self.db.path)
-        try:
-            return db_digests(conn)
-        finally:
-            conn.close()
+        return checked_digests(self.executor.digests(TABLES))
 
     def _reconcile(self, identity: str, expected_status: str) -> dict[str, dict]:
         """Reconcile must return the expected status AND leave every table exactly as it was.
@@ -446,22 +401,24 @@ class CaseRunner:
         The state is digested before and after (all five tables, all columns, including persistence
         timestamps); equal status with changed data is a failure.
         """
-        before = self._state()
-        status = self.executor.reconcile(identity)
-        if status != expected_status:
+        result = self.executor.reconcile_checked(identity)
+        before = checked_digests(result["before"])
+        after = checked_digests(result["after"])
+        if result["status"] != expected_status:
             raise QualificationFailure(
-                f"reconcile_run({identity}) returned {status}, expected {expected_status}"
+                f"reconcile_run({identity}) returned {result['status']}, expected {expected_status}"
             )
-        after = self._state()
         if after != before:
             changed = [t for t in TABLES if after[t] != before[t]]
             raise QualificationFailure(f"reconcile_run({identity}) changed stored state: {changed}")
         return after
 
     # ----- the case -----
-    def run(self) -> dict:
+    def run(self, started: float | None = None) -> dict:
+        """`started` is a `time.perf_counter()` taken by the caller BEFORE importing/constructing
+        the case, so the 3600 s case gate covers construction and worker startup too."""
         self.directory.mkdir(parents=True, exist_ok=False)
-        started = time.perf_counter()
+        started = time.perf_counter() if started is None else started
         self.db.initialize()
         self._history()
         failure: str | None = None
@@ -481,6 +438,11 @@ class CaseRunner:
                 self._operation(operation, TARGET_ORDINAL + offset)
         except Exception as error:
             failure = f"{type(error).__name__}: {error}"
+        # Sample once more whatever happened: a failing operation's own high-water mark counts.
+        try:
+            self.final_sample = self.executor.measure()
+        except Exception as error:
+            self.final_sample = {"error": f"{type(error).__name__}: {error}"}
         try:
             final = self.executor.finish()
         except Exception as error:  # a worker that cannot be closed or measured fails closed
@@ -494,14 +456,7 @@ class CaseRunner:
         rollback = operation == "rollback"
         before = None
         if rollback:
-            conn = read_connection(self.db.path)
-            try:
-                before = {
-                    t: digest_query(conn, f"SELECT * FROM {t} ORDER BY {ORDER_BY[t]}")
-                    for t in TABLES[:4]
-                }
-            finally:
-                conn.close()
+            before = self.executor.digests(TABLES[:4])
         published = self._publish(
             self.spec.target, operation, identity, persisted_time(ordinal), rollback=rollback
         )
@@ -513,14 +468,7 @@ class CaseRunner:
             profiles=self.directory / "profiles",
         )
         if rollback:
-            conn = read_connection(self.db.path)
-            try:
-                after = {
-                    t: digest_query(conn, f"SELECT * FROM {t} ORDER BY {ORDER_BY[t]}")
-                    for t in TABLES[:4]
-                }
-            finally:
-                conn.close()
+            after = self.executor.digests(TABLES[:4])
             if after != before:
                 raise QualificationFailure(
                     "Rollback changed a publication table, including persistence timestamps"
@@ -558,6 +506,13 @@ class CaseRunner:
             for r in self.records
             if valid_bytes(r.get("controller_peak_rss_bytes"))
         ]
+        sample = getattr(self, "final_sample", {})
+        for key, peaks in (
+            ("worker_peak_rss_bytes", worker_peaks),
+            ("controller_peak_rss_bytes", controller_peaks),
+        ):
+            if valid_bytes(sample.get(key)):
+                peaks.append(sample[key])
         if valid_bytes(final.get("worker_os_peak_rss_bytes")):
             worker_peaks.append(final["worker_os_peak_rss_bytes"])
         peak = max(worker_peaks, default=0)
@@ -597,6 +552,7 @@ class CaseRunner:
             "guest_level_rss_upper_bound_bytes": peak if same_process else peak + controller_peak,
             "measurement_scope": self.executor.scope,
             "measurement_final": final,
+            "final_sample": getattr(self, "final_sample", None),
             "slowest_operation_seconds": slowest,
             "case_seconds": elapsed,
             "gates": self.gates,
@@ -617,6 +573,13 @@ class CaseRunner:
                 record.get("worker_pid") == record.get("controller_pid")
             ):
                 problems.append(f"{record['label']}: worker and controller share a process id")
+        sample = getattr(self, "final_sample", {})
+        if "error" in sample:
+            problems.append(f"final sample: {sample['error']}")
+        else:
+            for key in ("worker_peak_rss_bytes", "controller_peak_rss_bytes"):
+                if not valid_bytes(sample.get(key)):
+                    problems.append(f"final sample: {key} missing or invalid")
         if "error" in final:
             problems.append(final["error"])
         elif final.get("os_peak_expected") and not valid_bytes(
