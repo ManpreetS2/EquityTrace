@@ -537,3 +537,32 @@ def test_self_check_is_not_fully_pinned_with_untracked_production_code(mods, tmp
     assert report["code"]["production"]["untracked_production_files"] == ["src/equitytrace/x.py"]
     monkeypatch.setattr("sys.argv", ["qualify", "--self-check", "--output", str(tmp_path / "out2")])
     assert cli.main() == 1  # the CLI exits nonzero unless every pin matched
+
+
+def test_only_real_bytecode_caches_are_exempt_from_the_pin(mods, tmp_path, monkeypatch):
+    pin = importlib.import_module("capacity_code_pin")
+    repository = tmp_path / "repo"
+    git = _git_repository(repository)
+    monkeypatch.setattr(
+        pin, "PINNED_TREES", {p: git("rev-parse", f"HEAD:{p}") for p in pin.PINNED_TREES}
+    )
+    package = repository / "src" / "equitytrace"
+    (package / "__pycache__").mkdir()
+    (package / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+    (package / "__pycache__" / "b.cpython-312.opt-1.pyo").write_bytes(b"\0")
+    assert pin.production_identity(repository)["pin_matches"] is True
+    importable = [
+        package / "__pycache__" / "evil.py",  # a .py inside a cache directory
+        package / "__pycache__x.py",  # name merely contains the cache word
+        package / "x.pyc",  # sourceless import beside the package, not under __pycache__
+        package / "sub" / "__pycache__" / "also.txt",  # not a bytecode suffix
+        package / "pyc_helper.py",
+    ]
+    for path in importable:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 1\n")
+        identity = pin.production_identity(repository)
+        assert identity["pin_matches"] is False, path
+        assert str(path.relative_to(repository)) in identity["untracked_production_files"], path
+        path.unlink()
+        assert pin.production_identity(repository)["pin_matches"] is True, path

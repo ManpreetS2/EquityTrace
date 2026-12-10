@@ -5,7 +5,7 @@ A result is only meaningful for the production code that was reviewed and accept
 run records and checks the Git tree ids of `src/equitytrace` plus the dependency files
 against the accepted E2 repair (PR #42). Harness-only commits on top do not change them.
 
-Untracked files under the pinned paths (including ignored ones, except Python bytecode caches)
+Untracked files under the pinned paths (including ignored ones, except `__pycache__/*.pyc|.pyo`)
 are importable production code that no tree id covers, so they fail the pin. Scope: this
 checks the checkout's pinned paths only. It is no guarantee about externally installed
 packages, `.pth` files, `PYTHONPATH` entries or anything else on the import path.
@@ -14,7 +14,7 @@ packages, `.pth` files, `PYTHONPATH` entries or anything else on the import path
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 PRODUCTION_SHA = "240d3c0f8b4d04b9f1d667e73b16b15b445820ac"
 PINNED_TREES = {
@@ -42,6 +42,18 @@ def _git(repository: Path, *args: str) -> str | None:
     return done.stdout.strip()
 
 
+def _is_bytecode_cache(name: str) -> bool:
+    """Only `<dir>/__pycache__/<file>.pyc|.pyo` is a cache artifact.
+
+    Python never imports from that directory, so these cannot change behavior. Anything else
+    is importable or unknown and must fail the pin: a `.py` or other file in any directory, a
+    stray `.pyc` beside its source (a sourceless import), or a name that merely contains
+    `__pycache__` or ends in `.pyc` elsewhere.
+    """
+    parts = PurePosixPath(name).parts
+    return len(parts) >= 2 and parts[-2] == "__pycache__" and name.endswith((".pyc", ".pyo"))
+
+
 def untracked_production_files(repository: Path) -> list[str] | None:
     """Untracked or ignored files under the pinned paths (not bytecode); None if unknown."""
     found: list[str] = []
@@ -52,13 +64,7 @@ def untracked_production_files(repository: Path) -> list[str] | None:
         if listing is None:
             return None
         found += listing.splitlines()
-    return sorted(
-        {
-            name
-            for name in found
-            if "__pycache__" not in name and not name.endswith((".pyc", ".pyo"))
-        }
-    )
+    return sorted({name for name in found if not _is_bytecode_cache(name)})
 
 
 def production_identity(repository: Path) -> dict:

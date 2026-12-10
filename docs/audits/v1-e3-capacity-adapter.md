@@ -11,7 +11,7 @@ Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38), merged with the accep
 (`6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`), `uv.lock` and `pyproject.toml`. Plans, manifests and the self-check record the
 observed ids and whether production files are modified; `--self-check` reports `controls_passed` only when they match and exits
 nonzero otherwise (`controls_passed_on_unpinned_code` is a failure). Harness-only commits on top do not change the tree ids.
-Untracked files under those paths, including ignored ones (bytecode caches excepted), are importable code that no tree id
+Untracked files under those paths, including ignored ones (only `__pycache__/*.pyc|.pyo` is exempt; a `.py`, a stray `.pyc` or a cache-like name elsewhere is not), are importable code that no tree id
 covers, so they fail the pin and are listed as `untracked_production_files`. The check covers this checkout's pinned paths only:
 it is no guarantee about externally installed packages, `.pth` files, `PYTHONPATH` or other import-path code.
 Evidence identity (pinned hashes) stays separate. E2 changes dedup order among ties only; the independent oracle digests by
@@ -29,7 +29,7 @@ are unchanged.
 | `scripts/capacity_adapter.py` | The case runner: fresh DB, 5,000 failed audit rows, setup publications, target operations, verification and gates. |
 | `scripts/capacity_corpus.py` | Builds `CaseSpec`s from the verified private snapshot (lazy, one issuer at a time) and from tiny stand-ins for controls. |
 | `scripts/qualify_sec_capacity.py` | CLI: `--plan`, `--verify-evidence`, `--generate-manifests`, `--self-check`, and `--execute-authorized` which **always refuses**. |
-| `tests/test_capacity_adapter.py` | 32 offline controls and negative controls. |
+| `tests/test_capacity_adapter.py` | 33 offline controls and negative controls. |
 
 ## Evidence identity (separate from code identity)
 
