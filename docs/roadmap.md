@@ -1,5 +1,7 @@
 # Roadmap
 
+The approved planning entry point is [PROJECT.md](../PROJECT.md). Candidate implementation, review, integration, CI, qualification and release are distinct statuses; see [readiness](releases/v1.0-readiness.md).
+
 Current candidate status (2026-10-30): the optional local synthetic research demo and
 hardening are implemented on stacked draft branches. v1.0 publication remains blocked by
 SEC capacity qualification, crash qualification and final integration approval. See
@@ -72,10 +74,10 @@ optimization, or skfolio transaction-cost modeling (EquityTrace costs stay nativ
 Latest **published** release remains **v0.3.2** until the annotated `v1.0.0` tag
 and GitHub Release are explicitly approved after review.
 
-* Milestone 1: typed ResearchStrategy JSON + `research validate|run|show` (**merged**)
+* Milestone 1: typed ResearchStrategy JSON + `research validate|run|show` (**implemented in candidate**)
 * Milestone 2: standalone HTML research report + deterministic JSON export
-  (`research report|export`) (**merged**)
+  (`research report|export`) (**implemented in candidate**)
 * Milestone 3: productization, offline synthetic demo, docs, version `1.0.0`
   (**this release candidate**)
-* Interface freeze: CLI + offline HTML (no web framework)
+* Interface freeze: CLI, typed strategy JSON, persisted results and offline HTML/JSON remain authoritative. The existing optional local Streamlit synthetic demo uses the same services; no hosted product or new UI scope is implied.
 * Release notes: `docs/releases/v1.0.0.md`

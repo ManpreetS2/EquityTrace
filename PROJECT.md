@@ -9,6 +9,10 @@
 
 Both files are complete Markdown conversions of the **live Google Docs as read on 2026-10-26**, not abbreviated summaries. Original text paragraph order is retained, with heading and bullet markers converted to Markdown. Each file records the Google Docs revision and source modification date. No document tables were present.
 
+## Candidate integration note — 2026-12-10
+
+An isolated draft combines the #38 product baseline with reviewed E2/E3/E5 source tips and this approved charter. Integrated source is not automatically independently reviewed, CI-passing, capacity-qualified, crash-qualified, merged, or released. Check the exact candidate PR head and [readiness ledger](docs/releases/v1.0-readiness.md). The approved charter and its source plans retain their original scope; this note records only candidate state.
+
 ## Planning precedence and source of truth
 
 - **Implemented reality:** Live source code, migrations, tests, CI, open PRs, and releases are authoritative for what **actually exists**. A dated plan or old release note is not evidence that a feature is implemented, merged, or released.

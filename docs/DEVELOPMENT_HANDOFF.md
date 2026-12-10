@@ -1,6 +1,10 @@
 # Development handoff
 
-## Active state and release boundaries
+## Current candidate and historical handoff
+
+The isolated v1.0 candidate combines the #38 baseline, reviewed E2/E3/E5 inputs, and the approved #36 planning files. The current draft PR and exact HEAD, checks, and independent review must be read from GitHub; prior source reviews do not certify the combined SHA. See [PROJECT.md](../PROJECT.md) and [release readiness](releases/v1.0-readiness.md). The instructions immediately below preserve the earlier #35 Windows handoff as historical context; do not assume its old branch, checkout, or no-UI wording is the current assignment. The existing optional Streamlit demo is local and synthetic. Capacity and crash termination remain separately unauthorized.
+
+## Historical active state and release boundaries
 
 Repository: https://github.com/ManpreetS2/EquityTrace
 

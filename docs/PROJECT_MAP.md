@@ -7,6 +7,8 @@ Any PR that materially changes module locations, responsibilities, persistence
 tables, runtime data flows, critical invariants, or test ownership must update
 this map in the same PR.
 
+The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). This map describes the candidate tree; main, reviewed changes, and release status must be verified separately.
+
 ## Snapshot status
 
 | Field | Value |
@@ -16,7 +18,7 @@ this map in the same PR.
 | v0.3a | complete (v0.3.0) |
 | v0.3b | complete (v0.3.1) |
 | v0.3c | complete (v0.3.2) |
-| v1.0 | Milestones 1–2 merged; Milestone 3 productization in release candidate |
+| v1.0 | Milestones 1–2 implemented in the candidate; publication is not complete |
 | Default branch | `main` |
 | Storage | DuckDB (idempotent `CREATE IF NOT EXISTS` + additive repair helpers) |
 | Package layout | `src/equitytrace/` |
@@ -429,7 +431,7 @@ v0.3a correctness still concentrates here:
 See `docs/roadmap.md`. v0.3a is complete in v0.3.0. v0.3b is complete in
 v0.3.1. v0.3c (native portfolio/backtest + minimum-variance adapter) is complete
 in v0.3.2, the latest published release. Package version on this branch is
-`1.0.0` (release candidate). v1.0 Milestones 1–2 are merged; Milestone 3
+`1.0.0` (release candidate). v1.0 Milestones 1–2 are implemented in this candidate; Milestone 3
 prepares docs, the offline demo, and release notes. The annotated `v1.0.0` tag /
 GitHub Release are not published from this candidate alone.
 
@@ -479,10 +481,10 @@ Do not add a generic optimizer framework or import skfolio outside the adapter.
 
 Research presentation layer on package `1.0.0` (GitHub Release not published yet):
 
-* Milestone 1 (**merged**): `strategy/` + `cli_research.py`
+* Milestone 1 (**candidate implementation**): `strategy/` + `cli_research.py`
   (`validate` / `run` / `show`). Economic identity is a SHA-256 of the canonical
   BacktestRequest. Strategy name is not stored on `portfolio_runs`.
-* Milestone 2 (**merged**): `reporting/` + `research report|export`.
+* Milestone 2 (**candidate implementation**): `reporting/` + `research report|export`.
   Reads `PortfolioRepository.get_run` only. No engine rerun, no schema change,
   no web framework. HTML embeds inline SVG; JSON exports are deterministic.
 * Milestone 3 (**release candidate**): version `1.0.0`, README/docs polish,

@@ -11,6 +11,8 @@ or live-trading layer.
 Latest published release: **v0.3.2**. This tree prepares **v1.0.0** (release
 candidate / not yet published as a GitHub Release).
 
+The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for current candidate boundaries and uncompleted gates.
+
 ## Core capabilities
 
 - SEC/XBRL ingestion with issuer vs security identity

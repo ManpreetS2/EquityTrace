@@ -4,7 +4,7 @@ Exact commands for EquityTrace **v1.0.0** (release candidate in this tree).
 Latest **published** GitHub Release remains **v0.3.2** until v1.0.0 is explicitly
 tagged and published after review.
 
-Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
+Read [PROJECT.md](PROJECT.md) and [release readiness](docs/releases/v1.0-readiness.md) for scope and gate status. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
 [docs/architecture.md](docs/architecture.md) and [docs/metrics.md](docs/metrics.md)
 before searching the tree.
 
