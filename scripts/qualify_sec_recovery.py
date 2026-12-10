@@ -373,6 +373,7 @@ def git_provenance():
     status = git("status", "--porcelain", "--untracked-files=all")
     return {
         "head": head,
+        "src_tree": git("rev-parse", "HEAD:src/equitytrace"),
         "dirty": None if status is None else bool(status),
         "dirty_paths": None if status is None else status.splitlines()[:50],
     }

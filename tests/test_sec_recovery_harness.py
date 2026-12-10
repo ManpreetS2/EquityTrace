@@ -276,15 +276,19 @@ def test_failure_manifest_preserved_without_termination(harness, tmp_path, monke
 def test_environment_records_git_provenance(harness, tmp_path):
     """A qualification run must say which commit it ran and whether the tree was clean."""
     provenance = harness.git_provenance()
-    assert set(provenance) == {"head", "dirty", "dirty_paths"}
+    assert set(provenance) == {"head", "src_tree", "dirty", "dirty_paths"}
     if provenance["head"] is not None:
         assert len(provenance["head"]) == 40
+        assert (
+            len(provenance["src_tree"]) == 40
+        )  # production tree id, stable under harness-only commits
         assert isinstance(provenance["dirty"], bool)
     root = tmp_path / "new"
     harness.run(root, self_check=True)
     environment = json.loads((root / "environment.json").read_text())
     assert environment["git"] == {
         "head": environment["git"]["head"],
+        "src_tree": environment["git"]["src_tree"],
         "dirty": environment["git"]["dirty"],
         "dirty_paths": environment["git"]["dirty_paths"],
     }
