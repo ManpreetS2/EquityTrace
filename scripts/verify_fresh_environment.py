@@ -50,6 +50,14 @@ def main() -> int:
             ["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True, check=True
         ).stdout.strip():
             raise ValueError("checkout is not clean")
+        ignored = subprocess.run(
+            ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "src"],
+            cwd=repo,
+            capture_output=True,
+            check=True,
+        ).stdout
+        if ignored:
+            raise ValueError("ignored additions or artifacts exist under src")
         cache = args.cache.resolve(strict=True)
         if not cache.is_dir():
             raise ValueError("cache must be an existing directory")
@@ -69,6 +77,10 @@ def main() -> int:
         return 2
     home = out / "home"
     home.mkdir(mode=0o700)
+    # Build only the committed tree, never ignored or generated checkout contents.
+    archive = out / "source.tar"
+    source = out / "source"
+    source.mkdir()
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": str(home),
@@ -84,6 +96,8 @@ def main() -> int:
         if key in os.environ:
             env[key] = os.environ[key]
     commands = [
+        ["git", "archive", "--format=tar", f"--output={archive}", head],
+        ["tar", "-xf", str(archive), "-C", str(source)],
         [uv, "lock", "--check", "--offline"],
         [uv, "sync", "--all-groups", "--no-editable", "--locked", "--offline", "--python", "3.12"],
         [
@@ -105,13 +119,19 @@ def main() -> int:
     for index, command in enumerate(commands):
         try:
             result = subprocess.run(
-                command, cwd=repo, env=env, text=True, capture_output=True, timeout=600, check=False
+                command,
+                cwd=source if index >= 2 else repo,
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=600,
+                check=False,
             )
             code, stdout, stderr = result.returncode, result.stdout, result.stderr
         except (OSError, subprocess.TimeoutExpired) as exc:
             code, stdout, stderr = 124, "", str(exc)
         (out / f"{index:02d}.log").write_text(stdout + "\n" + stderr, encoding="utf-8")
-        results.append({"command": command[1:], "exit": code})
+        results.append({"command": command, "exit": code})
         if code:
             break
     (out / "result.json").write_text(
