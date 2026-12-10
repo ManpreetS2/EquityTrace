@@ -40,12 +40,17 @@ EquityTrace is a Python-first, transparent, **point-in-time historical equity re
 5. If architecture, module ownership, data flow, persistence, tests, or CLI entry points change, update [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) in the same PR where practical.
 6. **Going forward, update these GitHub Markdown plans in a reviewable PR when project decisions change.** The original Google Docs are preserved as source references. If they are edited later, explicitly compare revisions and synchronize changes; never silently overwrite the repository's decisions.
 
-## Engineering operating agreement — proposed 2026-12-10
+## Engineering operating agreement — approved 2026-12-10
 
-**Approval state: PROPOSED — owner approval required before the execution campaign.**
-This extension of the existing charter is a docs-only review proposal in PR #36.
-It neither authorizes implementation yet nor constitutes approval to execute full
-capacity or deliberate crash tests, merge protected branches, or publish a release.
+**Approval state: APPROVED by project owner in EquityTrace project conversation on 2026-12-10.**
+Approval expressly covers this charter at commit
+`0ce2714a4066f5e7c9a6e51627ab8f07ca26d731`, autonomous Cursor/T3
+coordination and bounded engineering execution, and the v1.0 feature freeze.
+This record commit preserves the approved scope and adds no further permissions.
+Full capacity execution, deliberate crash/process-termination tests, protected-branch
+merges, tags, and publication still require **separate explicit authorization**.
+This charter remains in draft PR #36; owner approval of the operating plan is not
+authorization to merge that PR.
 
 ### Delivery target and verified starting point
 
@@ -190,7 +195,7 @@ deliberately terminate processes until a separately scoped owner approval is
 recorded. Use disposable databases only. Qualification must apply to the final
 production ingestion code/runtime, not a superseded implementation.
 
-### Team operating model (effective only after approval)
+### Team operating model (owner-approved 2026-12-10)
 
 Cursor is the central coordinator using the existing T3 threads and notifications.
 No new agent orchestration tool or service. ChatGPT owns project management,
@@ -230,7 +235,7 @@ No additional spending, paid API usage or unauthorized expensive substitution.
 
 ### Execution loop and gate authority
 
-After owner approval of this charter, Cursor repeatedly selects eligible tasks,
+Under the 2026-12-10 owner approval, Cursor repeatedly selects eligible tasks,
 delegates, receives commit/test/evidence reports, assigns independent review,
 returns rejected work for correction, integrates accepted changes in an isolated
 candidate, verifies the combined result and dispatches the next eligible task.
