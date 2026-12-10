@@ -4,6 +4,11 @@ The adapter runs `IngestionRepository.ingest_ticker` from the checkout it is lau
 A result is only meaningful for the production code that was reviewed and accepted, so the
 run records and checks the Git tree ids of `src/equitytrace` plus the dependency files
 against the accepted E2 repair (PR #42). Harness-only commits on top do not change them.
+
+Untracked files under the pinned paths (including ignored ones, except Python bytecode caches)
+are importable production code that no tree id covers, so they fail the pin. Scope: this
+checks the checkout's pinned paths only. It is no guarantee about externally installed
+packages, `.pth` files, `PYTHONPATH` entries or anything else on the import path.
 """
 
 from __future__ import annotations
@@ -37,17 +42,38 @@ def _git(repository: Path, *args: str) -> str | None:
     return done.stdout.strip()
 
 
+def untracked_production_files(repository: Path) -> list[str] | None:
+    """Untracked or ignored files under the pinned paths (not bytecode); None if unknown."""
+    found: list[str] = []
+    for extra in ((), ("--ignored",)):
+        listing = _git(
+            repository, "ls-files", "--others", "--exclude-standard", *extra, "--", *PINNED_TREES
+        )
+        if listing is None:
+            return None
+        found += listing.splitlines()
+    return sorted(
+        {
+            name
+            for name in found
+            if "__pycache__" not in name and not name.endswith((".pyc", ".pyo"))
+        }
+    )
+
+
 def production_identity(repository: Path) -> dict:
     """Observed identities of the production tree, and whether each equals the accepted pin."""
     observed = {path: _git(repository, "rev-parse", f"HEAD:{path}") for path in PINNED_TREES}
     status = _git(repository, "status", "--porcelain", "--untracked-files=no", "--", *PINNED_TREES)
+    untracked = untracked_production_files(repository)
     return {
         "pinned_production_sha": PRODUCTION_SHA,
         "head": _git(repository, "rev-parse", "HEAD"),
         "pinned_object_ids": PINNED_TREES,
         "observed_object_ids": observed,
         "production_files_modified": None if status is None else bool(status),
-        "pin_matches": observed == PINNED_TREES and status == "",
+        "untracked_production_files": untracked,
+        "pin_matches": observed == PINNED_TREES and status == "" and untracked == [],
     }
 
 

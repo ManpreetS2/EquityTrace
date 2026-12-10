@@ -485,3 +485,55 @@ def test_this_checkout_runs_the_accepted_e2_production_code(mods):
         mods.qualify_sec_capacity.plan()["production_code_target"]["accepted_repair_sha"]
         == (identity["pinned_production_sha"])
     )
+
+
+def test_untracked_production_file_fails_the_pin(mods, tmp_path, monkeypatch):
+    pin = importlib.import_module("capacity_code_pin")
+    repository = tmp_path / "repo"
+    git = _git_repository(repository)
+    monkeypatch.setattr(
+        pin, "PINNED_TREES", {p: git("rev-parse", f"HEAD:{p}") for p in pin.PINNED_TREES}
+    )
+    assert pin.require_pin(repository)["pin_matches"] is True
+    cache = repository / "src" / "equitytrace" / "__pycache__"
+    cache.mkdir()
+    (cache / "a.cpython-312.pyc").write_bytes(b"\0")
+    assert pin.require_pin(repository)["untracked_production_files"] == []  # bytecode is not code
+    extra = repository / "src" / "equitytrace" / "injected.py"
+    extra.write_text("raise SystemExit\n")  # importable, not in any tree id
+    identity = pin.production_identity(repository)
+    assert identity["observed_object_ids"] == pin.PINNED_TREES  # tree ids alone cannot see it
+    assert identity["untracked_production_files"] == ["src/equitytrace/injected.py"]
+    assert identity["pin_matches"] is False
+    with pytest.raises(pin.CodePinMismatch):
+        pin.require_pin(repository)
+    extra.unlink()
+    (repository / ".gitignore").write_text("hidden.py\n")  # ignored files are still importable
+    git("add", ".gitignore")
+    git("commit", "-q", "-m", "ignore")
+    monkeypatch.setattr(
+        pin, "PINNED_TREES", {p: git("rev-parse", f"HEAD:{p}") for p in pin.PINNED_TREES}
+    )
+    (repository / "src" / "equitytrace" / "hidden.py").write_text("x = 3\n")
+    assert pin.production_identity(repository)["pin_matches"] is False
+    (repository / "src" / "equitytrace" / "hidden.py").unlink()
+    assert pin.production_identity(repository)["pin_matches"] is True
+
+
+def test_self_check_is_not_fully_pinned_with_untracked_production_code(mods, tmp_path, monkeypatch):
+    cli = mods.qualify_sec_capacity
+    real = cli.production_identity
+
+    def with_untracked(repository):
+        return {
+            **real(repository),
+            "untracked_production_files": ["src/equitytrace/x.py"],
+            "pin_matches": False,
+        }
+
+    monkeypatch.setattr(cli, "production_identity", with_untracked)
+    report = cli.self_check(tmp_path / "out")
+    assert report["status"] == "controls_passed_on_unpinned_code"
+    assert report["code"]["production"]["untracked_production_files"] == ["src/equitytrace/x.py"]
+    monkeypatch.setattr("sys.argv", ["qualify", "--self-check", "--output", str(tmp_path / "out2")])
+    assert cli.main() == 1  # the CLI exits nonzero unless every pin matched
