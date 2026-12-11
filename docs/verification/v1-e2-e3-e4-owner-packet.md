@@ -112,6 +112,7 @@ authorization and is not covered here.
 3. Platform selected and a dry check of the guest facts captured (`/proc/meminfo`, `/proc/swaps`, `swapon --show`).
 4. Generated manifests independently approved (§3) and the output directory chosen (new, outside the checkout).
 5. Candidate working tree clean and equal to the pinned production identity (§3 item 4).
+6. **Must resolve before any execute-path approval:** in the draft execute path `guest.identifier` is only attested (non-empty, non-placeholder text); nothing observes or compares it, so an authorization can name any VM label. Either make the path observe and compare an identity the guest can actually report (for example a machine or cgroup identifier the owner captured in the dry check), or explicitly accept it as an owner attestation and require the independent reviewer to record the VM identity from the §2 facts. The same applies to `authorized_by`.
 
 ## 7. Pin consequences for other changes (held PRs)
 
