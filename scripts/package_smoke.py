@@ -79,6 +79,26 @@ def _metadata_from_wheel(wheel: Path) -> email.message.Message:
         return email.message_from_bytes(archive.read(matches[0]))
 
 
+def _exact_pin(meta: email.message.Message, package: str) -> str:
+    """Return the version the wheel metadata pins ``package`` to (``package==X``).
+
+    The pin lives only in pyproject.toml; the smoke test derives the expected installed version
+    from the built wheel's own ``Requires-Dist`` so a dependency bump cannot desynchronize it.
+    """
+    target = _normalize(package)
+    pins = []
+    for requirement in meta.get_all("Requires-Dist") or []:
+        text = requirement.split(";", 1)[0].replace(" ", "")
+        name, sep, version = text.partition("==")
+        if sep and _normalize(name.split("[", 1)[0]) == target:
+            pins.append(version)
+    if len(pins) != 1:
+        raise SystemExit(
+            f"expected exactly one exact {package}== pin in wheel metadata, found {pins}"
+        )
+    return pins[0]
+
+
 def _has_license_file(names: list[str]) -> bool:
     return any(_normalize(name).rsplit("/", 1)[-1] in {"license", "license.txt"} for name in names)
 
@@ -136,6 +156,7 @@ def main() -> None:
     if not _has_license_file(sdist_names):
         raise SystemExit("sdist is missing the LICENSE file")
 
+    skfolio_pin = _exact_pin(meta, "skfolio")
     import_probe = f"""
 from pathlib import Path
 import equitytrace
@@ -151,8 +172,8 @@ if equitytrace.__version__ != {version!r} or version("equitytrace") != {version!
     raise SystemExit("installed version does not match pyproject")
 import skfolio
 from importlib.metadata import version as pkg_version
-if pkg_version("skfolio") != "1.2.3":
-    raise SystemExit(f"skfolio version {{pkg_version('skfolio')!r}} != '1.2.3'")
+if pkg_version("skfolio") != {skfolio_pin!r}:
+    raise SystemExit(f"skfolio version {{pkg_version('skfolio')!r}} != {skfolio_pin!r}")
 from equitytrace.portfolio.skfolio_adapter import mean_risk_minimum_variance_model
 model = mean_risk_minimum_variance_model()
 if model.solver != "CLARABEL":
