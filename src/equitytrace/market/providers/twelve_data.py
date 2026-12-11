@@ -11,7 +11,6 @@ import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -45,6 +44,7 @@ from equitytrace.market.providers.errors import (
 )
 from equitytrace.market.splits import SplitRatioError, parse_split_ratio
 from equitytrace.models import utc_now
+from equitytrace.retry_after import MAX_RETRY_AFTER_SECONDS, parse_retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ TWELVE_DATA_SPLITS_URL = "https://api.twelvedata.com/splits"
 # outputsize (Twelve Data may truncate when outputsize is combined with a range).
 _WINDOW_DAYS = 400
 _WINDOW_OVERLAP_DAYS = 2
-_MAX_RETRY_AFTER_SECONDS = 60.0
+_MAX_RETRY_AFTER_SECONDS = MAX_RETRY_AFTER_SECONDS
 _SUPPORTED_ADJUST = {
     PriceAdjustmentMode.NONE: "none",
     PriceAdjustmentMode.ALL: "all",
@@ -879,32 +879,6 @@ def date_windows(start: date, end: date, window_days: int) -> list[tuple[date, d
 
 # Backwards-compatible private alias used by older tests.
 _date_windows = date_windows
-
-
-def parse_retry_after(value: str | None) -> float | None:
-    """Parse Retry-After as integer seconds or HTTP-date; cap and ignore invalid."""
-    if not value:
-        return None
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        seconds = float(text)
-        if seconds < 0:
-            return None
-        return min(seconds, _MAX_RETRY_AFTER_SECONDS)
-    except ValueError:
-        pass
-    try:
-        when = parsedate_to_datetime(text)
-    except (TypeError, ValueError, IndexError):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    delay = (when.astimezone(UTC) - datetime.now(UTC)).total_seconds()
-    if delay < 0:
-        return 0.0
-    return min(delay, _MAX_RETRY_AFTER_SECONDS)
 
 
 def _raise_if_transient_payload_error(payload: dict[str, Any], *, api_key: str) -> None:
