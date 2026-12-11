@@ -29,7 +29,7 @@ run refuses on any mismatch.
 * First option (see [platform options](v1-platform-options.md)): a dedicated local Linux VM (Docker Desktop's VM or
   a native-architecture Lima guest) that the owner configures to 4 GiB / no swap. Neither was verified working;
   the earlier attempt found x86_64 `limactl`/`colima` binaries that did not run under an arm64 shell.
-* The run's guest check is Linux-only: it reads `/proc/meminfo`, `/proc/swaps` and the cgroup limit, and refuses
+* In the parked #45 design the guest check is Linux-only: it reads `/proc/meminfo`, `/proc/swaps` and the cgroup limit, and refuses
   any platform that cannot prove a 4-GiB, swap-free guest. A macOS or Windows host cannot satisfy it directly.
 * Any paid resource (cloud VM, paid CI) is out of scope without separate approval.
 
