@@ -2,7 +2,7 @@
 
 **Read first, in order:**
 
-1. [`docs/COORDINATION_POLICY.md`](docs/COORDINATION_POLICY.md) — canonical, cross-project agent coordination policy (rotation, automatic failover/failback, single-leader lease, event queue, independent review, no paid overages, owner authorization boundaries). It is version-identical across the owner's repositories; do not edit this copy on its own.
+1. [`docs/COORDINATION_POLICY.md`](docs/COORDINATION_POLICY.md) — canonical, cross-project agent coordination policy (rotation, failover, stable leadership with worker reintegration, single-leader lease, event queue, independent review, no paid overages, owner authorization boundaries). It is version-identical across the owner's repositories; do not edit this copy on its own.
 2. [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — module navigation and invariants.
 
 ## Project-specific limits (these override the policy where stricter)

@@ -1,7 +1,7 @@
-<!-- COORDINATION-POLICY id=agent-coordination version=1.2.0 -->
+<!-- COORDINATION-POLICY id=agent-coordination version=1.3.0 -->
 # Agent coordination policy
 
-**Policy version:** 1.2.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover and failback, cross-project persistence, cross-project failover, persistent autonomous continuity)
+**Policy version:** 1.3.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover, stable primary leadership with worker reintegration, cross-project persistence, cross-project failover, persistent autonomous continuity, per-agent roster reconciliation)
 **Status:** default for every project and every future project unless the owner explicitly overrides it for that project.
 
 This file is **byte-identical in every repository that adopts it** (currently the owner's approved projects). The version marker on the first line and the SHA-256 of the file are the identity of a version. It contains no project state. Each project keeps its own queues, checkpoints, ownership and handoff files; none of them are copied between projects.
@@ -26,7 +26,7 @@ Every agent reads this file at the mandatory continuity checkpoints in section 1
 ## 3. Roles, hierarchy and eligibility
 
 - Exactly **one coordinator** per project at any time. Everyone else is a worker or an independent reviewer.
-- Each project lists its **hierarchy** in `docs/checkpoints/COORD_PROVIDERS.json`: an ordered list of agents, the **pool** each belongs to (agents that share one subscription share a pool), and whether each `canCoordinate`. First in the list is the preferred leader.
+- Each project lists its **hierarchy** in `docs/checkpoints/COORD_PROVIDERS.json`: an ordered list of agents, the **pool** each belongs to (agents that share one subscription share a pool), and whether each `canCoordinate`. The owner designates one **primary coordinator** (`primary`). The list order is only the order in which a successor is tried when a coordinator must be elected after a failure; it never moves leadership from a healthy coordinator.
 - An agent is **eligible** to coordinate only if all of these hold: `canCoordinate`; it can delegate and read threads (proven by a demonstrated delegation, not claimed); its state is `AVAILABLE` or `BUSY`; its pool is not exhausted; it has not failed consecutively; it is not the independent reviewer of the work in flight.
 - Default hierarchy rationale: the original lead first, then agents with proven delegation, ordered by observed capacity. Independent reviewers, agents without readable quota, and agents with no proven delegation default to `canCoordinate: false` until the owner enables them.
 
@@ -34,7 +34,7 @@ Every agent reads this file at the mandatory continuity checkpoints in section 1
 
 Leadership is an append-only chain of epoch files `docs/checkpoints/.coord-leader.<N>`; the leader is the owner named in the highest `N`. A new epoch is created by hard link, which is atomic and fails if the file exists, so when several agents race from epoch `N` exactly one creates `N+1`; the rest get exit code 2 and **must not act as coordinator**. Takeover is compare-and-swap: `claim <me> <expected-current-holder>`.
 
-- Implementation: `scripts/coord-lease.sh` (`show`, `claim`, `release`). It guarantees mutual exclusion and a monotonic epoch; **when** to take over is decided by sections 6 and 7.
+- Implementation: `scripts/coord-lease.sh` (`show`, `claim`, `release`). It guarantees mutual exclusion and a monotonic epoch; **when** leadership changes is decided only by section 6 (a coordinator failure) and section 7 (an explicit owner instruction).
 - A superseded coordinator stops coordinating immediately and does not resume without a new claim.
 - Lease files are machine-local runtime state and are not committed.
 - A schedule or recovery agent may only claim for the agent that the decision elects (section 6), never for itself unless it is that agent.
@@ -66,7 +66,7 @@ Detection reuses Agent Control's existing classifier and shared cooldown table (
 
 - A known reset time is stored with the cooldown. **An exhausted pool is not contacted before its reset** (no pings, no probes, no assignments).
 - After the reset, the pool stays `UNKNOWN` until it **executes** something (verification). At most one probe per agent per probe interval (default 30 minutes), and only one status ping, never real work.
-- No quota polling: quota percentages are used only when the owner reports them or a tool exposes them. **Never invent a figure.** Where no reader exists (for example agents without a documented usage interface), capacity stays `unknown`, which blocks failback but not emergency failover.
+- No quota polling: quota percentages are used only when the owner reports them or a tool exposes them. **Never invent a figure.** Where no reader exists (for example agents without a documented usage interface), capacity stays `unknown`; it is reported but never moves leadership.
 
 ### 5.5 Shared subscription quotas
 
@@ -76,18 +76,24 @@ Agents with the same subscription share one pool. Exhausting the pool exhausts e
 
 When the current coordinator is unavailable (exhausted, failed consecutively, no ack, or stale heartbeat without execution):
 
-1. Elect the **first agent in hierarchy order that is eligible** (section 3), excluding the failing holder and its pool. Capacity for an emergency failover is judged by absence of provider failures plus any owner report.
+1. Elect the **designated primary if it is eligible, otherwise the first agent in hierarchy order that is eligible** (section 3), excluding the failing holder and its pool. Capacity for an emergency failover is judged by absence of provider failures plus any owner report.
 2. The elected agent runs the decision with itself as `--me`; only the elected agent may claim, using the lease with the failing holder as the expected current holder. Losing the race is a no-op.
-3. The new coordinator reads `COORDINATOR_HANDOFF.md`, updates it (Active, Tip, assignments), writes `COORDINATOR_HEARTBEAT.md`, appends one event row to `COORD_EVENT_QUEUE.md`, and resumes. Failover does not wait for the failed agent to cooperate.
+3. The new coordinator reads `COORDINATOR_HANDOFF.md`, updates it (Active, Tip, assignments), writes `COORDINATOR_HEARTBEAT.md`, appends one event row to `COORD_EVENT_QUEUE.md`, and resumes. Failover does not wait for the failed agent to cooperate. An emergency successor inherits the **full mission**, not only the current assignments: the owner directives, priorities, restrictions, project registry, board state and the policy itself, reconstructed from the last durable handoff (section 19).
 4. If nothing is eligible: **SUSPEND**. Checkpoint exact commits, tests and remaining work, park, and resume when a pool resets. No paid overage.
 
-## 7. Failback
+## 7. Stable leadership and worker reintegration
 
-Leadership returns to a higher-priority agent only when **all** hold: its pool is no longer in cooldown; it has been **verified** by executing after the reset; its capacity is **known** and at or above the floor (default 25%) from an owner report or tool reading; the current leadership has lasted at least the minimum dwell (default 60 minutes); and the current coordinator is at a **safe checkpoint** (no assignment awaiting acknowledgment, no half-applied board change). Unknown capacity never qualifies. Failback uses the same lease compare-and-swap, handoff and event row as failover.
+Leadership is **stable**. It changes only on one of three things:
+
+1. an **actual coordinator failure** (section 6);
+2. **insufficient usable allowance** for the coordinator: its pool is exhausted (section 5), or the owner reports remaining allowance at or below 5% (section 10); or
+3. an **explicit owner instruction** (a planned handoff, section 19).
+
+Nothing else moves it. In particular, there is **no automatic return** of leadership: not because another agent ranks higher or is preferred, not because it has more allowance or has recovered, not because it is the primary. A provider that has recovered rejoins as a **worker**: after its reset it must **execute** something (delivery is not execution) before it is trusted, then the coordinator may assign it work or use it as an independent reviewer; it never claims the lease on its own and no tool elects it while the coordinator is healthy. If the primary failed and a successor leads, the primary does not take leadership back on recovery; only an explicit owner instruction does that. **An explicit owner decision beats the default hierarchy and the primary designation**; it is recorded in the handoff and the owner-decision register.
 
 ## 8. Preventing flapping, duplicate assignments and competing coordinators
 
-- Minimum dwell after every transfer (section 7); emergency failover is not delayed by it.
+- Leadership never returns on its own (section 7), so there is nothing to flap; emergency failover is never delayed.
 - **An assignment id is held by one agent.** Assigning is an atomic create; a second assignment of the same id is refused with the current holder named. Reassignment is an explicit release plus a new assignment, recorded on the board.
 - Competing coordinators are prevented by the lease. A schedule that wakes while another agent holds the lease must not coordinate; it may only report.
 
@@ -123,8 +129,8 @@ Existing infrastructure is the implementation. This policy adds decisions on top
 |---|---|
 | Leadership lease | `scripts/coord-lease.sh` |
 | Failure classification and shared cooldowns | Agent Control: `QUOTA_RE`, `BILLING_RE`, `AUTH_RE`, `mark_account_down`, `accounts.sqlite` |
-| Decision and failback logic | `scripts/coord_failover.py` (+ `scripts/test_coord_failover.py`) |
-| Hierarchy and thresholds | `docs/checkpoints/COORD_PROVIDERS.json` |
+| Failover decision logic | `scripts/coord_failover.py` (+ `scripts/test_coord_failover.py`) |
+| Hierarchy, designated primary and thresholds | `docs/checkpoints/COORD_PROVIDERS.json` |
 | Event queue, heartbeat, handoff | `docs/checkpoints/COORD_EVENT_QUEUE.md`, `COORDINATOR_HEARTBEAT.md`, `COORDINATOR_HANDOFF.md` |
 | Delivery | native thread messaging and queue; scheduled tasks for recovery |
 
@@ -150,7 +156,7 @@ The owner approves projects and orders them. The order is the owner's, is kept i
 2. **Before declaring blocked**, list every unblocked item and assign it (reviews, tests, docs, verification, scoping). Do not call a project blocked because its feature backlog looks empty; look at review debt, unreviewed merged work, release-readiness checks, and claims the docs make that nothing verifies.
 3. **Checkpoint the blocked project:** write one consolidated list of the owner decisions that remain, each with a recommended answer and what it unblocks, and keep the project's heartbeat and handoff current. Keep a minimal standby for it (the agents already holding its open reviews, or the lowest-allowance eligible agent).
 4. **Transition every other available agent to the next approved project's actionable, authorized work.** The receiving project's own limits stay in force: its authorization state, execution authorizations, privacy and review rules. A transition authorizes no merge, no paid service, and no step that project reserves for a separate owner authorization.
-5. **Return, do not flap.** When an owner decision lands or work unblocks, agents return to the earlier project at the next safe checkpoint, subject to the same dwell and anti-flap rules as coordinator failback (section 8).
+5. **Return, do not flap.** When an owner decision lands or work unblocks, agents return to the earlier project at the next safe checkpoint. Moving work between projects never moves a coordinator lease (section 7).
 6. **Idle is a defect.** At each recovery check the coordinator verifies that some agent holds assigned, actionable work in some approved project, or records why none exists. Repeating a "nothing to do" heartbeat while another approved project has actionable work is a coordination failure, not a valid steady state.
 7. One coordinator per project (section 4). An agent may hold the coordinator lease of one project and work as a non-coordinator in another.
 
@@ -174,7 +180,7 @@ Use this procedure for planned transfers and reconstruct it from the last verifi
 
 - Preserve unfinished work on appropriate draft branches or clearly identified local checkpoints; record exact commit SHA, dirty-tree scope, branch, test results, independent reviews, and remaining risks. Do not commit secrets, private data or runtime lease files. Do not overwrite another agent's work.
 - Prepare the project status and owner-decision register for each approved project; record completed work, remaining actionable items, release blockers, ordered tickets, owners, dependencies, approval boundaries, and next concrete steps. Include the private project priority registry, policy versions, model-routing rules, no-paid-overage rule, provider evidence/reset times (UNKNOWN when unavailable), and recovery schedule ownership. No cross-project private details in public git.
-- Verify policy copies match, successor eligibility and capacity under sections 3 and 7 as applicable, and that its independent-review responsibilities will remain valid. A preferred coordinator is not automatically the active leader.
+- Verify policy copies match, successor eligibility and capacity under sections 3 and 5 as applicable, and that its independent-review responsibilities will remain valid. The designated primary or a higher-ranked agent is not automatically the active leader: only the lease says who is.
 - For a planned transfer, the successor acknowledges the complete mission, priorities, restrictions, board state and next assignments before the atomic compare-and-swap lease claim. For emergency recovery, use the last durable handoff and section 6; do not wait for an exhausted agent.
 - The successor reads back the live lease holder and epoch, updates handoff and heartbeat, confirms recovery coverage independent of its own failure where supported, and demonstrates a real acknowledged delegation or authorized bounded productive task if no worker is eligible. Keep existing recovery active until a replacement is verified; reconcile schedule IDs, avoid duplicates and never disable the only functioning recovery path.
 - Outgoing coordinator stops all leadership writes and assignments once superseded, preserves productive worker work if still eligible, and records withdrawal. All coordinator board mutations obey existing lease fencing. If no eligible successor exists, checkpoint and suspend safely; never claim the transfer succeeded.
@@ -188,8 +194,13 @@ If stagnation is detected, record the exact actionable ticket and blocker, notif
 
 The coordinator must verify this behavior in the installed environment with synthetic scenarios: blocked first project with an actionable second project; all projects blocked; unacknowledged work versus queued delivery; exhausted shared pool; competing lease claim; restart/context loss; planned and emergency handoff. Record what was actually tested. Documentation adoption does not prove live scheduler integration or grant access to unavailable interfaces.
 
+## 21. Per-agent roster reconciliation
+
+At every recovery wake-up, restart, context compaction and assignment completion, the coordinator reloads this policy, the project's operating files, the owner directives and the handoff/board from disk, not from conversation memory, and then inspects **every agent individually**. For each agent it records in `COORDINATOR_HANDOFF.md` under "Agent roster": its assignment and project, its actual run status, provider availability (state from section 5, with evidence), last meaningful progress, any pending review or blocker, and its next eligible assignment. Any eligible idle agent with actionable work in any approved project is assigned immediately, and its execution is verified afterwards (section 5). One active worker never satisfies this check. It uses the existing recovery schedule; it adds no schedule or framework.
+
 ## Version history
 
 - 1.0.0 (2026-12-11): initial canonical policy.
 - 1.1.0 (2026-12-11): section 17, cross-project failover (owner amendment: never leave the whole pool idle while another approved project has actionable work); removed a private project name from the shared text.
 - 1.2.0 (2026-12-11): sections 18–20, mandatory pre-idle gate, complete handoff acceptance and productivity-aware recovery.
+- 1.3.0 (2026-12-11): owner directive on stable leadership. Section 7 replaces automatic preferred-provider failback with stable primary leadership and worker reintegration (leadership changes only on a coordinator failure, insufficient usable allowance, or explicit owner instruction; a recovered provider rejoins as a worker; an explicit owner decision beats the default hierarchy; emergency successors inherit the full mission); sections 3, 6, 8, 16, 17 and 19 aligned; section 21 adds per-agent roster reconciliation.
