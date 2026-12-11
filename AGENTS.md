@@ -7,10 +7,10 @@
 
 ## Project-specific limits (these override the policy where stricter)
 
-- **Parked.** Do not start EquityTrace implementation work unless the owner reactivates it. The coordination policy is documentation here; adopting it does not authorize starting product work.
+- **Active (owner authorization 2026-12-11).** The owner resumed EquityTrace development and set a standing cross-project failover rule (policy section 17). Work only inside the approved operating agreement in `PROJECT.md` (v1.0 feature freeze; one primary core architecture writer at a time; disjoint parallel lanes for evidence, independent review, harness and documentation). The coordination policy itself authorizes no product scope beyond that agreement.
 - Draft PRs only; the owner merges.
 - The private research corpus and any credentials are never committed. Synthetic fixtures only.
-- Qualification and campaign execution paths that require explicit owner authorization (for example `--execute-authorized`) are never run by an agent without that authorization recorded by the owner.
+- Qualification and campaign execution paths that require explicit owner authorization (capacity qualification E4, crash/process-termination qualification, `--execute-authorized`, protected-branch merges, tags, publication) are never run by an agent without that separate authorization recorded by the owner. Preparing, reviewing and verifying them offline is allowed; running them is not.
 - No paid services or overages.
 
 ## Coordination files (this project only)

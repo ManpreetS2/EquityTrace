@@ -1,10 +1,10 @@
-<!-- COORDINATION-POLICY id=agent-coordination version=1.0.0 -->
+<!-- COORDINATION-POLICY id=agent-coordination version=1.1.0 -->
 # Agent coordination policy
 
-**Policy version:** 1.0.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover and failback, cross-project persistence)
+**Policy version:** 1.1.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover and failback, cross-project persistence, cross-project failover)
 **Status:** default for every project and every future project unless the owner explicitly overrides it for that project.
 
-This file is **byte-identical in every repository that adopts it** (currently MacroFuel and EquityTrace). The version marker on the first line and the SHA-256 of the file are the identity of a version. It contains no project state. Each project keeps its own queues, checkpoints, ownership and handoff files; none of them are copied between projects.
+This file is **byte-identical in every repository that adopts it** (currently the owner's approved projects). The version marker on the first line and the SHA-256 of the file are the identity of a version. It contains no project state. Each project keeps its own queues, checkpoints, ownership and handoff files; none of them are copied between projects.
 
 Every agent reads this file before taking or coordinating work. It is linked from each project's `AGENTS.md`.
 
@@ -142,6 +142,19 @@ Each project owns: `docs/checkpoints/` (handoff, heartbeat, event queue, `COORD_
 
 `scripts/check-coordination-policy.sh [other-repo-path ...]` prints this file's SHA-256 and compares it with the same file in each path given. A mismatch means one copy is stale: update **all** copies in the same change, bump the version marker, and add a line below.
 
+## 17. Cross-project failover (the whole pool is never idle)
+
+The owner approves projects and orders them. The order is the owner's, is kept in the coordinator's private handoff, and is never written into a public repository's files (a public project names no other project).
+
+1. **Blocked means all of:** every remaining item in the project needs an owner decision, an owner-run device or acceptance step, a separate owner authorization, or external input that no agent can supply. An item waiting for an independent review that an available agent can give is **not** blocked.
+2. **Before declaring blocked**, list every unblocked item and assign it (reviews, tests, docs, verification, scoping). Do not call a project blocked because its feature backlog looks empty; look at review debt, unreviewed merged work, release-readiness checks, and claims the docs make that nothing verifies.
+3. **Checkpoint the blocked project:** write one consolidated list of the owner decisions that remain, each with a recommended answer and what it unblocks, and keep the project's heartbeat and handoff current. Keep a minimal standby for it (the agents already holding its open reviews, or the lowest-allowance eligible agent).
+4. **Transition every other available agent to the next approved project's actionable, authorized work.** The receiving project's own limits stay in force: its authorization state, execution authorizations, privacy and review rules. A transition authorizes no merge, no paid service, and no step that project reserves for a separate owner authorization.
+5. **Return, do not flap.** When an owner decision lands or work unblocks, agents return to the earlier project at the next safe checkpoint, subject to the same dwell and anti-flap rules as coordinator failback (section 8).
+6. **Idle is a defect.** At each recovery check the coordinator verifies that some agent holds assigned, actionable work in some approved project, or records why none exists. Repeating a "nothing to do" heartbeat while another approved project has actionable work is a coordination failure, not a valid steady state.
+7. One coordinator per project (section 4). An agent may hold the coordinator lease of one project and work as a non-coordinator in another.
+
 ## Version history
 
 - 1.0.0 (2026-12-11): initial canonical policy.
+- 1.1.0 (2026-12-11): section 17, cross-project failover (owner amendment: never leave the whole pool idle while another approved project has actionable work); removed a private project name from the shared text.
