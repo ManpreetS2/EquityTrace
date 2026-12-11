@@ -1,6 +1,7 @@
 {
-  "policyVersion": "1.1.0",
-  "_comment": "Coordinator hierarchy for scripts/coord_failover.py. Order = priority (first is preferred leader). Members of one pool share one subscription: if the pool is exhausted every member is, so a same-pool agent is never a failover target. canCoordinate=false means never elected (independent reviewer, no proven delegation, or no readable quota). Thresholds default from the script; override here per project.",
+  "policyVersion": "1.3.0",
+  "primary": "Claude2",
+  "_comment": "Coordinator hierarchy for scripts/coord_failover.py. primary = the owner's designated coordinator: tried first when a coordinator must be elected (none, or a failed one). Order = the order successors are tried after that; it never moves leadership from a healthy coordinator and nothing fails back automatically (a recovered agent rejoins as a worker). Members of one pool share one subscription: if the pool is exhausted every member is, so a same-pool agent is never a failover target. canCoordinate=false means never elected (independent reviewer, no proven delegation, or no readable quota). Thresholds default from the script; override here per project.",
   "hierarchy": [
     {"id": "Cursor",      "pool": "cursor",  "canCoordinate": true},
     {"id": "Claude2",     "pool": "claude",  "canCoordinate": true},
