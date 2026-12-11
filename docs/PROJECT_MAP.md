@@ -7,6 +7,8 @@ Any PR that materially changes module locations, responsibilities, persistence
 tables, runtime data flows, critical invariants, or test ownership must update
 this map in the same PR.
 
+Agent coordination (rotation, failover, review, authorization limits): see [AGENTS.md](../AGENTS.md) and [COORDINATION_POLICY.md](COORDINATION_POLICY.md).
+
 ## Snapshot status
 
 | Field | Value |
