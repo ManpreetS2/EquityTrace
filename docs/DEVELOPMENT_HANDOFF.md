@@ -15,7 +15,12 @@ Planning branch: `docs/project-master-plans-2026-10-26`, head `5d213a8e4ece9a536
 
 Package version remains **1.0.0**, skfolio **1.2.3**, locked DuckDB **1.5.5**. Main is older than the candidate; cloning main alone does not recover this work.
 
-## Resume on Windows (PowerShell)
+## Resume on Windows (PowerShell) — historical, one platform option
+
+The qualification platform is undecided; Windows is not assumed. The commands below are the
+earlier Windows handoff, kept for reference. On macOS/Linux use `git`, `uv` and a POSIX shell with
+the same `uv lock --check`, `uv sync --all-groups --no-editable --locked`, `uv run ruff check .`,
+`uv run ruff format --check .`, `uv run mypy src`, `uv run pytest` sequence.
 
 Install Git and uv if absent, then open a fresh terminal:
 
@@ -118,6 +123,8 @@ foreach ($entry in $manifest.files) {
 Do not automatically open old databases as trustworthy research data. Existing affected historical databases need validation/re-ingestion and derived-result recomputation; this work does not certify or repair them.
 
 ## Remaining blockers and next decision
+
+Status 2026-12-11: nothing is released (latest release v0.3.2). The October 29 evidence is recovered and inventoried (see the readiness document), so evidence recovery is no longer the blocker; the blockers are the owner's platform choice and the two separate authorizations below. The paragraph that follows is the earlier assessment, partly superseded by the readiness document.
 
 Release remains BLOCKED. Crash recovery is prepared but unqualified and requires separate explicit authorization. The full accepted ingestion range is not resource-qualified; a 25,000-fact synthetic pass is not a 4-GiB-host guarantee. The large-text profile exceeded the provisional 1-GiB target. Real corpus geometry now shows representative capacity exclusions, notably JPM's 169,637 filings versus the current 50,000 limit. XOM's current official identity has sparse history; continuity needs independent review.
 
