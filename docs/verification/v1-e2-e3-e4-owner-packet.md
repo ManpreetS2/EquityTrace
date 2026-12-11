@@ -81,10 +81,21 @@ an authorization to invoke. The decision to land it is separate from, and earlie
 The parked #45 design requires an authorization **file** that someone other than the code wrote, with exactly these
 keys: `schema` (`equitytrace-capacity-authorization-v1`), `statement`, `harness_head`, `production_sha`, `src_tree`,
 `evidence`, `output_directory`, `guest` (`system`, `machine`, `memory_total_min_bytes`, `memory_total_max_bytes`,
-`identifier`), `case_ids`, `authorized_by`, `authorized_at`, `expires_at` (timezone-aware, window ≤ 7 days). Every field
-is checked against what the process observes; placeholders, a different commit, different production code, different
-evidence, a guest that is not the frozen 4-GiB swap-free one, or an existing output directory make the run refuse
-before anything is created. The `statement` field must equal, character for character:
+`identifier`), `case_ids`, `authorized_by`, `authorized_at`, `expires_at` (timezone-aware, window ≤ 7 days). The draft's
+preflight compares some fields with what the process observes and only shape-checks others:
+
+* **Compared with observation (mismatch refuses):** `harness_head` (must equal the clean checked-out commit),
+  `production_sha` and `src_tree` (must equal the pinned values), `evidence` (must equal the pinned package, snapshot
+  manifest hash and design pin), `output_directory` (must equal the requested new path, outside the checkout),
+  `case_ids` (must be exactly the nine frozen ids in order), `guest.system`, `guest.machine` and the
+  `guest.memory_total_*` range (compared with the guest facts read from `/proc` and the cgroup limit), plus the
+  separately observed requirement of zero swap.
+* **Shape-checked only, not verified against anything:** `guest.identifier` (any non-empty, non-placeholder text; it
+  is a label the owner supplies, so the run does **not** prove which VM or hypervisor it is: the owner or independent
+  reviewer must record that separately, see §2), `authorized_by` (non-empty, non-placeholder), and the timestamps
+  (timezone-aware, currently valid, window at most seven days).
+* Placeholders, an existing output directory, a dirty checkout, or a set `EQUITYTRACE_*`/`FILINGEDGE_*`/`PYTHON*`
+  environment variable also refuse, all before anything is created. The `statement` field must equal, character for character:
 
 > I authorize exactly one invocation of qualify_sec_capacity.py --execute-authorized for the nine frozen capacity
 > cases, on the stated guest, against the stated commit and evidence, writing to the stated new directory. No retry is
