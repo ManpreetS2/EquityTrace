@@ -1,0 +1,160 @@
+<!-- COORDINATION-POLICY id=agent-coordination version=1.1.0 -->
+# Agent coordination policy
+
+**Policy version:** 1.1.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover and failback, cross-project persistence, cross-project failover)
+**Status:** default for every project and every future project unless the owner explicitly overrides it for that project.
+
+This file is **byte-identical in every repository that adopts it** (currently the owner's approved projects). The version marker on the first line and the SHA-256 of the file are the identity of a version. It contains no project state. Each project keeps its own queues, checkpoints, ownership and handoff files; none of them are copied between projects.
+
+Every agent reads this file before taking or coordinating work. It is linked from each project's `AGENTS.md`.
+
+## 1. Authority and precedence
+
+1. The owner's explicit instructions override this policy.
+2. Hard limits in the project's own docs (data, security, release gates, parked or frozen work) override this policy. This policy never authorizes starting work a project has parked.
+3. This policy overrides habit and convenience.
+
+## 2. Owner authorization boundaries (apply to every agent and every tool in this policy)
+
+- The owner alone merges to a project's default branch. Agents open **draft** PRs and never merge or self-ACCEPT. Landing a reviewed draft onto a project's own integration branch is a coordinator action recorded on the board; it is not an owner merge.
+- **No paid overages, upgrades, credits or new paid services.** Failover never routes around a usage limit, rotates accounts to evade one, or buys capacity. When nothing eligible has capacity, the answer is checkpoint and park.
+- No real personal, health, financial or credential data in git. Synthetic fixtures only. Private corpora are never committed.
+- No tool installs or new infrastructure without owner approval. Reuse what exists (section 13).
+- Treat information about the owner and projects as private. Public repositories get no private project names, accounts or contact details.
+- Reviewers never certify their own work (section 11).
+
+## 3. Roles, hierarchy and eligibility
+
+- Exactly **one coordinator** per project at any time. Everyone else is a worker or an independent reviewer.
+- Each project lists its **hierarchy** in `docs/checkpoints/COORD_PROVIDERS.json`: an ordered list of agents, the **pool** each belongs to (agents that share one subscription share a pool), and whether each `canCoordinate`. First in the list is the preferred leader.
+- An agent is **eligible** to coordinate only if all of these hold: `canCoordinate`; it can delegate and read threads (proven by a demonstrated delegation, not claimed); its state is `AVAILABLE` or `BUSY`; its pool is not exhausted; it has not failed consecutively; it is not the independent reviewer of the work in flight.
+- Default hierarchy rationale: the original lead first, then agents with proven delegation, ordered by observed capacity. Independent reviewers, agents without readable quota, and agents with no proven delegation default to `canCoordinate: false` until the owner enables them.
+
+## 4. Atomic single-leader lease
+
+Leadership is an append-only chain of epoch files `docs/checkpoints/.coord-leader.<N>`; the leader is the owner named in the highest `N`. A new epoch is created by hard link, which is atomic and fails if the file exists, so when several agents race from epoch `N` exactly one creates `N+1`; the rest get exit code 2 and **must not act as coordinator**. Takeover is compare-and-swap: `claim <me> <expected-current-holder>`.
+
+- Implementation: `scripts/coord-lease.sh` (`show`, `claim`, `release`). It guarantees mutual exclusion and a monotonic epoch; **when** to take over is decided by sections 6 and 7.
+- A superseded coordinator stops coordinating immediately and does not resume without a new claim.
+- Lease files are machine-local runtime state and are not committed.
+- A schedule or recovery agent may only claim for the agent that the decision elects (section 6), never for itself unless it is that agent.
+
+## 5. Provider availability and failure detection
+
+### 5.1 States
+
+Every agent has one of: `AVAILABLE` (recent proof of execution, idle), `BUSY` (running a turn), `EXHAUSTED` (its pool is in a known cooldown), `UNKNOWN` (anything not proven). **Unknown is never treated as available.**
+
+### 5.2 Delivery is not execution
+
+A message that was sent, queued or delivered proves nothing about the receiver. State becomes `AVAILABLE` or `BUSY` only on an **execution observation**: the agent started or finished a turn, posted a checkpoint, or acknowledged. A message delivered with no execution inside the ack timeout (default 15 minutes) makes the receiver `UNKNOWN` ("no ack"). An execution older than the evidence window (default 6 hours) no longer proves anything.
+
+### 5.3 Failures and how they are classified
+
+Detection reuses Agent Control's existing classifier and shared cooldown table (section 13); it is not reimplemented:
+
+| Signal | Class | Effect |
+|---|---|---|
+| Output matching Agent Control's `QUOTA_RE` (usage/rate limit, 429, quota…) | quota | The agent's **whole pool** is `EXHAUSTED` until the provider-stated reset, else a flat cooldown (default 60 min). A cooldown is never shortened. |
+| Output matching `BILLING_RE` (extra usage, credits, payment…) | billing | Pool `EXHAUSTED` for 24 hours. Never retried soon, never worked around, never paid. Checked before quota. |
+| Output matching `AUTH_RE` (401, logged out, model unsupported…) or any other failed run | execution | Counts as a consecutive failure. Two in a row make the agent `UNKNOWN` until it executes successfully. Not treated as quota. |
+| Delivered, not executed within the ack timeout | no ack | `UNKNOWN`. |
+| `COORDINATOR_HEARTBEAT.md` older than 45 minutes **and** no execution by the coordinator in that window | stale heartbeat | Coordinator is considered failed. A stale heartbeat from a coordinator that is demonstrably executing is not a failure. |
+| Owner-reported quota warning or exhaustion | quota | Recorded like a provider signal. |
+
+### 5.4 Reset times and not pestering exhausted providers
+
+- A known reset time is stored with the cooldown. **An exhausted pool is not contacted before its reset** (no pings, no probes, no assignments).
+- After the reset, the pool stays `UNKNOWN` until it **executes** something (verification). At most one probe per agent per probe interval (default 30 minutes), and only one status ping, never real work.
+- No quota polling: quota percentages are used only when the owner reports them or a tool exposes them. **Never invent a figure.** Where no reader exists (for example agents without a documented usage interface), capacity stays `unknown`, which blocks failback but not emergency failover.
+
+### 5.5 Shared subscription quotas
+
+Agents with the same subscription share one pool. Exhausting the pool exhausts every member at once, so a same-pool agent is never a failover target for an exhausted pool, and independent work does not count capacity twice. The same pool key is used across projects on the same machine because the cooldown table is shared.
+
+## 6. Automatic failover
+
+When the current coordinator is unavailable (exhausted, failed consecutively, no ack, or stale heartbeat without execution):
+
+1. Elect the **first agent in hierarchy order that is eligible** (section 3), excluding the failing holder and its pool. Capacity for an emergency failover is judged by absence of provider failures plus any owner report.
+2. The elected agent runs the decision with itself as `--me`; only the elected agent may claim, using the lease with the failing holder as the expected current holder. Losing the race is a no-op.
+3. The new coordinator reads `COORDINATOR_HANDOFF.md`, updates it (Active, Tip, assignments), writes `COORDINATOR_HEARTBEAT.md`, appends one event row to `COORD_EVENT_QUEUE.md`, and resumes. Failover does not wait for the failed agent to cooperate.
+4. If nothing is eligible: **SUSPEND**. Checkpoint exact commits, tests and remaining work, park, and resume when a pool resets. No paid overage.
+
+## 7. Failback
+
+Leadership returns to a higher-priority agent only when **all** hold: its pool is no longer in cooldown; it has been **verified** by executing after the reset; its capacity is **known** and at or above the floor (default 25%) from an owner report or tool reading; the current leadership has lasted at least the minimum dwell (default 60 minutes); and the current coordinator is at a **safe checkpoint** (no assignment awaiting acknowledgment, no half-applied board change). Unknown capacity never qualifies. Failback uses the same lease compare-and-swap, handoff and event row as failover.
+
+## 8. Preventing flapping, duplicate assignments and competing coordinators
+
+- Minimum dwell after every transfer (section 7); emergency failover is not delayed by it.
+- **An assignment id is held by one agent.** Assigning is an atomic create; a second assignment of the same id is refused with the current holder named. Reassignment is an explicit release plus a new assignment, recorded on the board.
+- Competing coordinators are prevented by the lease. A schedule that wakes while another agent holds the lease must not coordinate; it may only report.
+
+## 9. Event queue and batched checkpoint processing
+
+- Routine agent checkpoints and reviews are queued and processed in batches at safe boundaries; do not switch context mid-task. Priority: **P0** security/data-loss/critical/owner interrupt, **P1** blocked agents, completed assignments, dependency unblocks, **P2** routine progress.
+- Native delivery: `queue` for a busy agent's routine follow-ups; `auto` for an idle agent; `steer` only for P0/P1 unblocks; `restart` only explicitly. Deduplicate repeated checkpoints; agents send meaningful completion, blocker and review messages only.
+- **Persist every owner instruction as a tracked task before handling inbound agent messages.** It is not done until its done-criteria are met, not when it is acknowledged.
+- Board: `docs/checkpoints/COORD_EVENT_QUEUE.md`. No separate orchestrator.
+
+## 10. Persistent handoff, heartbeat and recovery
+
+- `COORDINATOR_HANDOFF.md` is kept current on every coordinator turn that changes the board: active projects and exact tips, assignments and ownership, pending reviews and dependencies, queues, outstanding owner decisions, routing policy, known allowances (verified, owner-reported or UNKNOWN), event-queue configuration, recovery instructions.
+- `COORDINATOR_HEARTBEAT.md` carries `lastBeat`, `status`, `coordinator`.
+- **Independent recovery**: a scheduled task bound to a thread other than the coordinator's wakes on an interval (30 minutes) and evaluates the decision. It never relies on an exhausted coordinator to ask for help. Verify the schedule exists before unattended runs. Schedules never coordinate while another agent holds the lease.
+- Rotation also happens on owner request or when the owner reports remaining allowance at or below 5%. Handoff needs the successor's acknowledgment and a demonstrated delegation, then the outgoing coordinator withdraws and keeps only emergency reserve.
+
+## 11. Independent review
+
+Every code change gets an independent review by someone other than its author; reviewers verdict APPROVE or REVISE with evidence (tests run, behaviour checked), and a REVISE is re-reviewed after the fix. The coordinator does not review work it authored. Security-sensitive changes get a hard-security review. Nothing is called done without evidence; failures are reported with the output.
+
+## 12. Model routing and shared allowance
+
+- Use the cheapest capable model first; premium reasoning is for architecture and hard security only. Each project's `AGENTS.md`/`PROJECT.md` carries its routing table; where this policy and a project table differ, the project table governs.
+- The pool of agents is shared: assign bounded tickets by capability and available included allowance, preserve productive sessions, checkpoint exact commit, tests, remaining work and ownership before reassigning on exhaustion, and never overlap conflicting writes.
+- Completion is the objective, not spending every token. No artificial work, empty keep-alives or busy polling.
+
+## 13. Reuse; no second implementation
+
+Existing infrastructure is the implementation. This policy adds decisions on top of it:
+
+| Concern | Implementation |
+|---|---|
+| Leadership lease | `scripts/coord-lease.sh` |
+| Failure classification and shared cooldowns | Agent Control: `QUOTA_RE`, `BILLING_RE`, `AUTH_RE`, `mark_account_down`, `accounts.sqlite` |
+| Decision and failback logic | `scripts/coord_failover.py` (+ `scripts/test_coord_failover.py`) |
+| Hierarchy and thresholds | `docs/checkpoints/COORD_PROVIDERS.json` |
+| Event queue, heartbeat, handoff | `docs/checkpoints/COORD_EVENT_QUEUE.md`, `COORDINATOR_HEARTBEAT.md`, `COORDINATOR_HANDOFF.md` |
+| Delivery | native thread messaging and queue; scheduled tasks for recovery |
+
+Scripts and tests live in the first adopting project and are invoked by path from others (`COORD_CHECKPOINT_DIR` points a run at the project whose board it should read and write) until the owner approves moving them into Agent Control, which is the long-term home. Do not fork them per project.
+
+## 14. Overnight autonomous execution
+
+Unattended operation is allowed inside sections 1 and 2: the coordinator keeps working the queue within existing policies, batches checkpoints, keeps the handoff and heartbeat fresh, and relies on independent recovery. Owner decisions that block work are deferred with a reason, not guessed. If every eligible allowance is exhausted, park and resume through supported mechanisms. This does not authorize paid usage or guarantee continuous background execution.
+
+## 15. Per-project files (kept separate)
+
+Each project owns: `docs/checkpoints/` (handoff, heartbeat, event queue, `COORD_PROVIDERS.json`), its queue and status docs, and its ownership table. No project state is copied into another. Machine-local runtime files (`.coord-leader.*`, `.coord-provider-state.json*`, `.assignments/`) are not committed.
+
+## 16. Verifying that the copies match
+
+`scripts/check-coordination-policy.sh [other-repo-path ...]` prints this file's SHA-256 and compares it with the same file in each path given. A mismatch means one copy is stale: update **all** copies in the same change, bump the version marker, and add a line below.
+
+## 17. Cross-project failover (the whole pool is never idle)
+
+The owner approves projects and orders them. The order is the owner's, is kept in the coordinator's private handoff, and is never written into a public repository's files (a public project names no other project).
+
+1. **Blocked means all of:** every remaining item in the project needs an owner decision, an owner-run device or acceptance step, a separate owner authorization, or external input that no agent can supply. An item waiting for an independent review that an available agent can give is **not** blocked.
+2. **Before declaring blocked**, list every unblocked item and assign it (reviews, tests, docs, verification, scoping). Do not call a project blocked because its feature backlog looks empty; look at review debt, unreviewed merged work, release-readiness checks, and claims the docs make that nothing verifies.
+3. **Checkpoint the blocked project:** write one consolidated list of the owner decisions that remain, each with a recommended answer and what it unblocks, and keep the project's heartbeat and handoff current. Keep a minimal standby for it (the agents already holding its open reviews, or the lowest-allowance eligible agent).
+4. **Transition every other available agent to the next approved project's actionable, authorized work.** The receiving project's own limits stay in force: its authorization state, execution authorizations, privacy and review rules. A transition authorizes no merge, no paid service, and no step that project reserves for a separate owner authorization.
+5. **Return, do not flap.** When an owner decision lands or work unblocks, agents return to the earlier project at the next safe checkpoint, subject to the same dwell and anti-flap rules as coordinator failback (section 8).
+6. **Idle is a defect.** At each recovery check the coordinator verifies that some agent holds assigned, actionable work in some approved project, or records why none exists. Repeating a "nothing to do" heartbeat while another approved project has actionable work is a coordination failure, not a valid steady state.
+7. One coordinator per project (section 4). An agent may hold the coordinator lease of one project and work as a non-coordinator in another.
+
+## Version history
+
+- 1.0.0 (2026-12-11): initial canonical policy.
+- 1.1.0 (2026-12-11): section 17, cross-project failover (owner amendment: never leave the whole pool idle while another approved project has actionable work); removed a private project name from the shared text.

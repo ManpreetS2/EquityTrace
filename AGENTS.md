@@ -1,0 +1,18 @@
+# EquityTrace — agent instructions
+
+**Read first, in order:**
+
+1. [`docs/COORDINATION_POLICY.md`](docs/COORDINATION_POLICY.md) — canonical, cross-project agent coordination policy (rotation, automatic failover/failback, single-leader lease, event queue, independent review, no paid overages, owner authorization boundaries). It is version-identical across the owner's repositories; do not edit this copy on its own.
+2. [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — module navigation and invariants.
+
+## Project-specific limits (these override the policy where stricter)
+
+- **Active (owner authorization 2026-12-11).** The owner resumed EquityTrace development and set a standing cross-project failover rule (policy section 17). Work only inside the approved operating agreement in `PROJECT.md` (v1.0 feature freeze; one primary core architecture writer at a time; disjoint parallel lanes for evidence, independent review, harness and documentation). The coordination policy itself authorizes no product scope beyond that agreement.
+- Draft PRs only; the owner merges.
+- The private research corpus and any credentials are never committed. Synthetic fixtures only.
+- Qualification and campaign execution paths that require explicit owner authorization (capacity qualification E4, crash/process-termination qualification, `--execute-authorized`, protected-branch merges, tags, publication) are never run by an agent without that separate authorization recorded by the owner. Preparing, reviewing and verifying them offline is allowed; running them is not.
+- No paid services or overages.
+
+## Coordination files (this project only)
+
+`docs/checkpoints/` holds this project's own coordinator handoff, heartbeat, event queue and `COORD_PROVIDERS.json` once work is active. Nothing from another project is copied here; see `docs/checkpoints/README.md`.

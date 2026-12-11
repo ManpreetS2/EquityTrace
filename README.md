@@ -21,7 +21,7 @@ research strategy JSON plus `equitytrace research validate|run|show`. Milestone 
 adds standalone HTML reports and deterministic JSON exports via
 `equitytrace research report|export` (no web framework; v1.0 is not released).
 
-See [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) for module navigation.
+See [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) for module navigation. Agents: read [AGENTS.md](AGENTS.md) first.
 
 EquityTrace does **not** predict stock prices and does **not** provide
 personalized investment advice.

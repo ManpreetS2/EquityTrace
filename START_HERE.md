@@ -4,7 +4,7 @@ Exact commands for a new developer on EquityTrace `1.0.0.dev0` (latest published
 release remains v0.3.2; v1.0 Milestone 1 strategies are merged; Milestone 2 adds
 standalone research reports).
 
-Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
+Agents: read [AGENTS.md](AGENTS.md) (coordination policy and limits) first. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) next. Then skim
 [docs/architecture.md](docs/architecture.md) and [docs/metrics.md](docs/metrics.md)
 before searching the tree.
 
