@@ -16,3 +16,7 @@
 ## Coordination files (this project only)
 
 `docs/checkpoints/` holds this project's own coordinator handoff, heartbeat, event queue and `COORD_PROVIDERS.json` once work is active. Nothing from another project is copied here; see `docs/checkpoints/README.md`.
+
+## Mandatory continuity gate
+
+Read `AGENTS.md`, the canonical coordination policy (§§17–20), project instructions and current authorized handoff/queue on startup, restart or context compaction, leadership change, after each assignment and before idle. Check all approved projects for actionable work, not only this project's feature backlog. Record blockers and recommended decisions, transition eligible agents at a safe checkpoint, and suspend only under the policy's pre-idle gate. A heartbeat alone is not productivity. Do not assume authority from a static roster; verify the live lease and epoch. Preserve project-specific restrictions and keep the private cross-project registry out of public git.
