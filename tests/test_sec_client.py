@@ -331,3 +331,45 @@ def test_no_unbounded_requests_on_cache_hit(
         for _ in range(5):
             client.get_json(url)
     assert calls["n"] == 1
+
+
+def _retry_waits(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, headers: dict[str, str]
+) -> list[float]:
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", sleeps.append)
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return httpx.Response(429, headers=headers, text="slow down")
+        return httpx.Response(200, json={"ok": True})
+
+    with SecClient(settings, transport=httpx.MockTransport(handler)) as client:
+        assert client.get_json("https://data.sec.gov/example.json", use_cache=False) == {"ok": True}
+    assert attempts["count"] == 2
+    return sleeps
+
+
+def test_429_retry_after_seconds_is_honoured(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps = _retry_waits(settings, monkeypatch, {"Retry-After": "3"})
+    assert max(sleeps) >= 3.0
+    assert 3.0 in sleeps
+
+
+def test_retry_after_is_capped(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _retry_waits(settings, monkeypatch, {"Retry-After": "99999"})
+    assert 60.0 in sleeps
+    assert max(sleeps) <= 60.0
+
+
+@pytest.mark.parametrize("header", [{}, {"Retry-After": "soon"}, {"Retry-After": "-5"}])
+def test_missing_or_invalid_retry_after_falls_back_to_backoff(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, header: dict[str, str]
+) -> None:
+    sleeps = _retry_waits(settings, monkeypatch, header)
+    assert 0.5 in sleeps
+    assert max(sleeps) < 3.0

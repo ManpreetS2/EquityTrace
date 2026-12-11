@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 from tenacity import (
+    RetryCallState,
     retry,
     retry_if_exception_type,
     stop_after_attempt,
@@ -22,6 +23,7 @@ from tenacity import (
 )
 
 from equitytrace.config import Settings
+from equitytrace.retry_after import parse_retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,30 @@ class SecHttpError(SecClientError):
 
 
 class RetryableSecError(SecHttpError):
-    """Transient SEC HTTP/transport error that should be retried."""
+    """Transient SEC HTTP/transport error that should be retried.
+
+    ``retry_after`` carries the server's parsed ``Retry-After`` delay in seconds (already capped),
+    when the response supplied a valid one.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        url: str | None = None,
+        retry_after: float | None = None,
+    ):
+        super().__init__(message, status_code=status_code, url=url)
+        self.retry_after = retry_after
+
+
+def _wait_with_retry_after(retry_state: RetryCallState) -> float:
+    """Honor a server ``Retry-After`` when present; otherwise exponential backoff."""
+    exc = retry_state.outcome.exception() if retry_state.outcome else None
+    if isinstance(exc, RetryableSecError) and exc.retry_after is not None:
+        return exc.retry_after
+    return wait_exponential(multiplier=0.5, min=0.5, max=8)(retry_state)
 
 
 @dataclass
@@ -223,7 +248,7 @@ class SecClient:
     @retry(
         reraise=True,
         stop=stop_after_attempt(4),
-        wait=wait_exponential(multiplier=0.5, min=0.5, max=8),
+        wait=_wait_with_retry_after,
         retry=retry_if_exception_type(RetryableSecError),
     )
     def _get_json_with_retry(self, url: str) -> Any:
@@ -241,6 +266,7 @@ class SecClient:
                 f"Retryable SEC HTTP {response.status_code} for {url}",
                 status_code=response.status_code,
                 url=url,
+                retry_after=parse_retry_after(response.headers.get("Retry-After")),
             )
         if response.status_code >= 400:
             raise SecHttpError(
