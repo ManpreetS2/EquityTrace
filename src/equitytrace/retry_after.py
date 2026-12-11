@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -17,14 +18,14 @@ def parse_retry_after(value: str | None) -> float | None:
         return None
     try:
         seconds = float(text)
-        if seconds < 0:
-            return None
+        if not math.isfinite(seconds) or seconds < 0:
+            return None  # nan, +/-inf and negative values are invalid: fall back to backoff
         return min(seconds, MAX_RETRY_AFTER_SECONDS)
     except ValueError:
         pass
     try:
         when = parsedate_to_datetime(text)
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)

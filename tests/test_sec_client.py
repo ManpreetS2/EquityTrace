@@ -366,7 +366,18 @@ def test_retry_after_is_capped(settings: Settings, monkeypatch: pytest.MonkeyPat
     assert max(sleeps) <= 60.0
 
 
-@pytest.mark.parametrize("header", [{}, {"Retry-After": "soon"}, {"Retry-After": "-5"}])
+@pytest.mark.parametrize(
+    "header",
+    [
+        {},
+        {"Retry-After": "soon"},
+        {"Retry-After": "-5"},
+        {"Retry-After": "nan"},
+        {"Retry-After": "inf"},
+        {"Retry-After": "-inf"},
+        {"Retry-After": "1e999"},
+    ],
+)
 def test_missing_or_invalid_retry_after_falls_back_to_backoff(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, header: dict[str, str]
 ) -> None:
