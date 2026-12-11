@@ -24,7 +24,7 @@ not evidence for the frozen 4-GiB gate.
 Recommended: **one dedicated Linux guest with exactly 4 GiB of assigned RAM and zero swap**, no competing workload,
 and a fresh guest (or at least a fresh worker process) per case, on hardware the owner already has (no spend).
 The guest architecture is the owner's choice; the authorization names the observed `system` and `machine`, and the
-run refuses on any mismatch.
+draft path refuses when the guest's reported `system` or `machine` differs from what is named.
 
 * First option (see [platform options](v1-platform-options.md)): a dedicated local Linux VM (Docker Desktop's VM or
   a native-architecture Lima guest) that the owner configures to 4 GiB / no swap. Neither was verified working;
@@ -60,8 +60,8 @@ never committed. The independent reviewer approves, per case:
    the checkout are refused.
 6. **Frozen gates:** 4-GiB guest, swap disabled, worker peak RSS ≤ 1 GiB (worker measured apart from the
    controller/oracle), ≤ 300 s per operation, ≤ 3,600 s per case, no retries; an observation that contradicts the
-   independent oracle, a failed operation, or a missing index-plan observation ends the case (INCONCLUSIVE is never a
-   pass).
+   independent oracle, a failed operation, ends the case; a missing index-plan observation makes it INCONCLUSIVE, never a
+   pass.
 7. **Interpretations the reviewer must confirm** (listed in [the E3 note](../audits/v1-e3-capacity-adapter.md)):
    label-pool order, historical audit-row timestamps/IDs, rollback batch point (after batch 2, or batch 1 for a
    single-batch issuer such as XOM), setup-verification timing, ticker-map scope, tie order, oracle independence.
@@ -94,8 +94,12 @@ preflight compares some fields with what the process observes and only shape-che
   is a label the owner supplies, so the run does **not** prove which VM or hypervisor it is: the owner or independent
   reviewer must record that separately, see §2), `authorized_by` (non-empty, non-placeholder), and the timestamps
   (timezone-aware, currently valid, window at most seven days).
-* Placeholders, an existing output directory, a dirty checkout, or a set `EQUITYTRACE_*`/`FILINGEDGE_*`/`PYTHON*`
-  environment variable also refuse, all before anything is created. The `statement` field must equal, character for character:
+* Also refused, before anything is created: placeholder text in the checked text fields, an existing output
+  directory, a dirty or non-Git checkout, a failed code pin or evidence verification, and any set environment variable
+  whose name starts with `EQUITYTRACE_` or `FILINGEDGE_` or is exactly `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP` or
+  `PYTHONINSPECT`. Other `PYTHON*` variables (for example `PYTHONHASHSEED`) are not rejected by that check.
+
+The `statement` field must equal, character for character:
 
 > I authorize exactly one invocation of qualify_sec_capacity.py --execute-authorized for the nine frozen capacity
 > cases, on the stated guest, against the stated commit and evidence, writing to the stated new directory. No retry is
