@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import email
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,24 +80,46 @@ def _metadata_from_wheel(wheel: Path) -> email.message.Message:
         return email.message_from_bytes(archive.read(matches[0]))
 
 
+_EXACT_SPEC = re.compile(r"^\(?==(?P<version>[0-9][A-Za-z0-9._+!-]*)\)?$")
+_REQ_NAME = re.compile(r"^\s*(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def _canonical_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def _exact_pin(meta: email.message.Message, package: str) -> str:
-    """Return the version the wheel metadata pins ``package`` to (``package==X``).
+    """Return the version the wheel metadata pins ``package`` to (a single unconditional ``==X``).
 
     The pin lives only in pyproject.toml; the smoke test derives the expected installed version
     from the built wheel's own ``Requires-Dist`` so a dependency bump cannot desynchronize it.
+    Anything it cannot turn into one exact version fails loudly rather than guessing: wildcard
+    (``==1.2.*``), compound (``>=1,<2``), arbitrary-equality (``===``), loose, conditional
+    (environment-marker) or duplicate requirements for the package.
     """
-    target = _normalize(package)
-    pins = []
+    target = _canonical_name(package)
+    found: list[str] = []
     for requirement in meta.get_all("Requires-Dist") or []:
-        text = requirement.split(";", 1)[0].replace(" ", "")
-        name, sep, version = text.partition("==")
-        if sep and _normalize(name.split("[", 1)[0]) == target:
-            pins.append(version)
-    if len(pins) != 1:
+        match = _REQ_NAME.match(requirement)
+        if match is None or _canonical_name(match.group("name")) != target:
+            continue
+        found.append(requirement)
+    if len(found) != 1:
         raise SystemExit(
-            f"expected exactly one exact {package}== pin in wheel metadata, found {pins}"
+            f"expected exactly one {package} requirement in wheel metadata, found {found}"
         )
-    return pins[0]
+    requirement = found[0]
+    body, marker, _ = requirement.partition(";")
+    if marker:
+        raise SystemExit(
+            f"{package} requirement is conditional (environment marker): {requirement!r}"
+        )
+    rest = body[_REQ_NAME.match(body).end() :]  # type: ignore[union-attr]
+    rest = re.sub(r"^\s*\[[^\]]*\]", "", rest).replace(" ", "")  # drop extras
+    exact = _EXACT_SPEC.match(rest)
+    if exact is None or "*" in rest or "," in rest:
+        raise SystemExit(f"{package} requirement is not a single exact ==X pin: {requirement!r}")
+    return exact.group("version")
 
 
 def _has_license_file(names: list[str]) -> bool:

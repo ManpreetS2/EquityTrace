@@ -31,16 +31,29 @@ def _meta(*requires: str) -> email.message.Message:
 def test_pin_is_read_from_wheel_metadata_not_hardcoded() -> None:
     smoke = _smoke()
     assert smoke._exact_pin(_meta("duckdb>=1", "skfolio==9.9.9"), "skfolio") == "9.9.9"
-    assert (
-        smoke._exact_pin(_meta("SKfolio == 2.0.1 ; python_version >= '3.12'"), "skfolio") == "2.0.1"
-    )
+    assert smoke._exact_pin(_meta("SKfolio == 2.0.1"), "skfolio") == "2.0.1"
+    assert smoke._exact_pin(_meta("skfolio (==1.2.3)"), "skfolio") == "1.2.3"
+    assert smoke._exact_pin(_meta("skfolio[extra]==1.2.3.post1"), "skfolio") == "1.2.3.post1"
+    assert smoke._exact_pin(_meta("Scikit_Folio==1.0", "skfolio==3.0"), "skfolio") == "3.0"
 
 
 @pytest.mark.parametrize(
     "requires",
-    [(), ("skfolio>=1.2",), ("skfolio==1.0", "skfolio==2.0"), ("skfolio-extras==1.0",)],
+    [
+        (),  # missing
+        ("skfolio>=1.2",),  # loose
+        ("skfolio==1.0", "skfolio==2.0"),  # duplicate
+        ("skfolio==1.2.*",),  # wildcard
+        ("skfolio>=1.0,<2.0",),  # compound range
+        ("skfolio==1.2.3,!=1.2.4",),  # compound with exact
+        ("skfolio===1.2.3",),  # arbitrary equality
+        ("skfolio==1.2.3; python_version >= '3.12'",),  # conditional
+        ("skfolio==1.2.3; extra == 'demo'",),  # conditional on an extra
+        ("skfolio==1.0", "skfolio==2.0; sys_platform == 'win32'"),  # one unconditional + one marker
+        ("skfolio-extras==1.0",),  # different package only
+    ],
 )
-def test_missing_loose_or_ambiguous_pin_fails_loudly(requires: tuple[str, ...]) -> None:
+def test_missing_loose_conditional_or_ambiguous_pin_fails_loudly(requires: tuple[str, ...]) -> None:
     with pytest.raises(SystemExit):
         _smoke()._exact_pin(_meta(*requires), "skfolio")
 
