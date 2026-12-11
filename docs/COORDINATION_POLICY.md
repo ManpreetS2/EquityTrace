@@ -194,9 +194,9 @@ If stagnation is detected, record the exact actionable ticket and blocker, notif
 
 The coordinator must verify this behavior in the installed environment with synthetic scenarios: blocked first project with an actionable second project; all projects blocked; unacknowledged work versus queued delivery; exhausted shared pool; competing lease claim; restart/context loss; planned and emergency handoff. Record what was actually tested. Documentation adoption does not prove live scheduler integration or grant access to unavailable interfaces.
 
-## 21. Per-agent roster reconciliation
+## 21. Per-agent roster reconciliation (recovery and restart)
 
-At every recovery wake-up, restart, context compaction and assignment completion, the coordinator reloads this policy, the project's operating files, the owner directives and the handoff/board from disk, not from conversation memory, and then inspects **every agent individually**. For each agent it records in `COORDINATOR_HANDOFF.md` under "Agent roster": its assignment and project, its actual run status, provider availability (state from section 5, with evidence), last meaningful progress, any pending review or blocker, and its next eligible assignment. Any eligible idle agent with actionable work in any approved project is assigned immediately, and its execution is verified afterwards (section 5). One active worker never satisfies this check. It uses the existing recovery schedule; it adds no schedule or framework.
+After every context compaction, restart, recovery wake-up and assignment completion, the coordinator reloads the owner directives, the project's operating agreement, `AGENTS.md`, this policy, and the handoff and board from disk, not from conversation memory, and then inspects **every agent individually**. For each agent it records in `COORDINATOR_HANDOFF.md` under "Agent roster": its assignment and project, its actual run status, provider availability (state from section 5, with evidence), last meaningful progress, any pending review or blocker, and its next eligible assignment. Any eligible idle agent with actionable work in any approved project is assigned immediately, and its execution is verified afterwards (section 5). One active worker never satisfies this check. It uses the existing recovery schedule; it adds no schedule or framework.
 
 ## Version history
 
