@@ -1,12 +1,12 @@
-<!-- COORDINATION-POLICY id=agent-coordination version=1.1.0 -->
+<!-- COORDINATION-POLICY id=agent-coordination version=1.2.0 -->
 # Agent coordination policy
 
-**Policy version:** 1.1.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover and failback, cross-project persistence, cross-project failover)
+**Policy version:** 1.2.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover and failback, cross-project persistence, cross-project failover, persistent autonomous continuity)
 **Status:** default for every project and every future project unless the owner explicitly overrides it for that project.
 
 This file is **byte-identical in every repository that adopts it** (currently the owner's approved projects). The version marker on the first line and the SHA-256 of the file are the identity of a version. It contains no project state. Each project keeps its own queues, checkpoints, ownership and handoff files; none of them are copied between projects.
 
-Every agent reads this file before taking or coordinating work. It is linked from each project's `AGENTS.md`.
+Every agent reads this file at the mandatory continuity checkpoints in section 18. It is linked from each project's `AGENTS.md`.
 
 ## 1. Authority and precedence
 
@@ -154,7 +154,42 @@ The owner approves projects and orders them. The order is the owner's, is kept i
 6. **Idle is a defect.** At each recovery check the coordinator verifies that some agent holds assigned, actionable work in some approved project, or records why none exists. Repeating a "nothing to do" heartbeat while another approved project has actionable work is a coordination failure, not a valid steady state.
 7. One coordinator per project (section 4). An agent may hold the coordinator lease of one project and work as a non-coordinator in another.
 
+## 18. Mandatory continuity and pre-idle gate
+
+Every agent must read `AGENTS.md`, this policy, its project-specific operating agreement, and the latest authorized handoff/queue: on startup, after restart or context compaction, after leadership transfer, after each assignment at a safe checkpoint, and before reporting idle. Resolve stale documentation against the latest verified branch and live lease; never assume a chat acknowledgment is completion. If the live board is inaccessible, report that limitation rather than inventing state or claiming leadership.
+
+The coordinator maintains a private ordered registry of owner-approved projects, their active/blocked/parked state, approved scope, exact repository/ref, and next actionable work. Use the existing private handoff or equivalent existing board; do not publish cross-project names, paths or private state in a public repository. A project without explicit approval stays parked. Keep project-local queues and ownership distinct.
+
+Before a worker becomes idle or a coordinator declares a queue exhausted:
+
+1. Check current assignments and ownership, current branch tips, outstanding reviews/re-reviews, pending tests and integration, release-readiness gaps, and unfulfilled owner directives. Check all approved projects, not just the current feature backlog.
+2. If authorized, actionable work exists, the coordinator assigns a bounded ticket; workers request it or claim an explicitly available ticket using the existing assignment guard. Check capability, allowance, independent-review eligibility, and nonoverlapping file ownership. Never bypass a project-specific approval or start a duplicate task. Do not interrupt an already productive worker.
+3. Record each genuinely blocked item in the project's owner-decision register (existing register or `docs/checkpoints/OWNER_DECISIONS.md` if needed): exact blocker, evidence, recommended resolution, authority needed, and what the decision unblocks. Consolidate questions; do not invent owner consent. Keep sensitive details local.
+4. If the project is blocked, apply section 17 immediately at a safe checkpoint. Move eligible capacity to the next approved project, including authorized offline preparation and independent review. Project readiness is not a prerequisite for transition when the project is genuinely blocked.
+5. Before suspending, write a dated pre-idle result to the private handoff or appropriate project-local board: projects checked, exact tips, actionable work and assigned owners, blocked work, usable/unknown/exhausted pools, pending acknowledgments and next supported wake/reset condition. Only suspend when no authorized actionable task can be performed by any eligible available agent, or when an owner explicitly pauses the work. A task waiting for an available reviewer is actionable. Never manufacture work or spend quota on empty activity.
+
+## 19. Complete coordinator handoff (acceptance gate)
+
+Use this procedure for planned transfers and reconstruct it from the last verified checkpoint for emergency recovery. It supplements sections 4, 6, 7 and 10; it does not relax eligibility, quota floors, ownership, or authorization boundaries.
+
+- Preserve unfinished work on appropriate draft branches or clearly identified local checkpoints; record exact commit SHA, dirty-tree scope, branch, test results, independent reviews, and remaining risks. Do not commit secrets, private data or runtime lease files. Do not overwrite another agent's work.
+- Prepare the project status and owner-decision register for each approved project; record completed work, remaining actionable items, release blockers, ordered tickets, owners, dependencies, approval boundaries, and next concrete steps. Include the private project priority registry, policy versions, model-routing rules, no-paid-overage rule, provider evidence/reset times (UNKNOWN when unavailable), and recovery schedule ownership. No cross-project private details in public git.
+- Verify policy copies match, successor eligibility and capacity under sections 3 and 7 as applicable, and that its independent-review responsibilities will remain valid. A preferred coordinator is not automatically the active leader.
+- For a planned transfer, the successor acknowledges the complete mission, priorities, restrictions, board state and next assignments before the atomic compare-and-swap lease claim. For emergency recovery, use the last durable handoff and section 6; do not wait for an exhausted agent.
+- The successor reads back the live lease holder and epoch, updates handoff and heartbeat, confirms recovery coverage independent of its own failure where supported, and demonstrates a real acknowledged delegation or authorized bounded productive task if no worker is eligible. Keep existing recovery active until a replacement is verified; reconcile schedule IDs, avoid duplicates and never disable the only functioning recovery path.
+- Outgoing coordinator stops all leadership writes and assignments once superseded, preserves productive worker work if still eligible, and records withdrawal. All coordinator board mutations obey existing lease fencing. If no eligible successor exists, checkpoint and suspend safely; never claim the transfer succeeded.
+- Acceptance evidence: preserved changes; synchronized policy; consolidated owner decisions; next-project execution queue; successor acknowledgment or documented emergency reconstruction; verified lease epoch; reconciled recovery coverage; acknowledged assignment or evidenced productive execution. If all work is genuinely blocked, record that instead of inventing a demonstration. The incoming coordinator owns any remaining acceptance gaps and must not mark handoff complete until resolved.
+
+## 20. Recovery checks include productivity, not only heartbeat
+
+At each existing scheduled recovery check, evaluate both leadership health (sections 5–10) and the latest pre-idle evidence (section 18). Check whether approved actionable work lacks an owner, an assigned ticket has no execution/acknowledgment beyond its expected safe boundary, or the whole pool is idle despite authorized work. A fresh heartbeat alone is not evidence of productive operation.
+
+If stagnation is detected, record the exact actionable ticket and blocker, notify the current lease holder using the existing event queue, and request assignment or project transition. A responsive coordinator resolves or explains the issue at a safe checkpoint. If the coordinator fails the existing recovery criteria, apply sections 5–6 and lease fencing; never seize leadership solely because a long-running task has no new commit. Workers may report or request work, not bypass the lease. When every project is legitimately blocked or every eligible pool exhausted, record one consolidated status and use only supported bounded reset/recovery checks; no artificial keep-alives or repeated owner questions.
+
+The coordinator must verify this behavior in the installed environment with synthetic scenarios: blocked first project with an actionable second project; all projects blocked; unacknowledged work versus queued delivery; exhausted shared pool; competing lease claim; restart/context loss; planned and emergency handoff. Record what was actually tested. Documentation adoption does not prove live scheduler integration or grant access to unavailable interfaces.
+
 ## Version history
 
 - 1.0.0 (2026-12-11): initial canonical policy.
 - 1.1.0 (2026-12-11): section 17, cross-project failover (owner amendment: never leave the whole pool idle while another approved project has actionable work); removed a private project name from the shared text.
+- 1.2.0 (2026-12-11): sections 18–20, mandatory pre-idle gate, complete handoff acceptance and productivity-aware recovery.
