@@ -1,0 +1,94 @@
+"""Which PRODUCTION code the capacity adapter may qualify (separate from evidence identity).
+
+The adapter runs `IngestionRepository.ingest_ticker` from the checkout it is launched in.
+A result is only meaningful for the production code that was reviewed and accepted, so the
+run records and checks the Git tree ids of `src/equitytrace` plus the dependency files
+against the accepted E2 repair (PR #42). Harness-only commits on top do not change them.
+
+Untracked files under the pinned paths (including ignored ones, except `__pycache__/*.pyc|.pyo`)
+are importable production code that no tree id covers, so they fail the pin. Scope: this
+checks the checkout's pinned paths only. It is no guarantee about externally installed
+packages, `.pth` files, `PYTHONPATH` entries or anything else on the import path.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path, PurePosixPath
+
+PRODUCTION_SHA = "240d3c0f8b4d04b9f1d667e73b16b15b445820ac"
+PINNED_TREES = {
+    "src/equitytrace": "6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876",
+    "uv.lock": "436ef02aeccf86a68375085bf03aae5fad4bf86b",
+    "pyproject.toml": "41beabe668ca6aee10870429e0f8d78cf2275cfd",
+}
+
+
+class CodePinMismatch(RuntimeError):
+    """The production code under test is not the accepted repair."""
+
+
+def _git(repository: Path, *args: str) -> str | None:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repository), *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip()
+
+
+def _is_bytecode_cache(name: str) -> bool:
+    """Only `<dir>/__pycache__/<file>.pyc|.pyo` is a cache artifact.
+
+    Python never imports from that directory, so these cannot change behavior. Anything else
+    is importable or unknown and must fail the pin: a `.py` or other file in any directory, a
+    stray `.pyc` beside its source (a sourceless import), or a name that merely contains
+    `__pycache__` or ends in `.pyc` elsewhere.
+    """
+    parts = PurePosixPath(name).parts
+    return len(parts) >= 2 and parts[-2] == "__pycache__" and name.endswith((".pyc", ".pyo"))
+
+
+def untracked_production_files(repository: Path) -> list[str] | None:
+    """Untracked or ignored files under the pinned paths (not bytecode); None if unknown."""
+    found: list[str] = []
+    for extra in ((), ("--ignored",)):
+        listing = _git(
+            repository, "ls-files", "--others", "--exclude-standard", *extra, "--", *PINNED_TREES
+        )
+        if listing is None:
+            return None
+        found += listing.splitlines()
+    return sorted({name for name in found if not _is_bytecode_cache(name)})
+
+
+def production_identity(repository: Path) -> dict:
+    """Observed identities of the production tree, and whether each equals the accepted pin."""
+    observed = {path: _git(repository, "rev-parse", f"HEAD:{path}") for path in PINNED_TREES}
+    status = _git(repository, "status", "--porcelain", "--untracked-files=no", "--", *PINNED_TREES)
+    untracked = untracked_production_files(repository)
+    return {
+        "pinned_production_sha": PRODUCTION_SHA,
+        "head": _git(repository, "rev-parse", "HEAD"),
+        "pinned_object_ids": PINNED_TREES,
+        "observed_object_ids": observed,
+        "production_files_modified": None if status is None else bool(status),
+        "untracked_production_files": untracked,
+        "pin_matches": observed == PINNED_TREES and status == "" and untracked == [],
+    }
+
+
+def require_pin(repository: Path) -> dict:
+    """Fail closed. Unknown (git unavailable) counts as a mismatch."""
+    identity = production_identity(repository)
+    if not identity["pin_matches"]:
+        raise CodePinMismatch(
+            "Production code is not the accepted E2 repair "
+            f"{PRODUCTION_SHA[:7]}: {identity['observed_object_ids']}"
+        )
+    return identity

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import email
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,11 @@ from pathlib import Path
 
 def _run(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
     merged = os.environ.copy()
+    # Child and parent must agree on one encoding whatever the ambient environment says. Without
+    # this, PYTHONIOENCODING=utf-8 (child writes UTF-8) combined with a cp1252 locale (parent
+    # decodes cp1252) fails on Windows while the commands themselves are healthy.
+    merged["PYTHONUTF8"] = "1"
+    merged["PYTHONIOENCODING"] = "utf-8"
     if env:
         merged.update(env)
     result = subprocess.run(
@@ -25,6 +31,8 @@ def _run(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None 
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return (result.stdout or "") + (result.stderr or "")
 
@@ -70,6 +78,48 @@ def _metadata_from_wheel(wheel: Path) -> email.message.Message:
         if len(matches) != 1:
             raise SystemExit(f"expected one METADATA file in wheel, found {matches}")
         return email.message_from_bytes(archive.read(matches[0]))
+
+
+_EXACT_SPEC = re.compile(r"^\(?==(?P<version>[0-9][A-Za-z0-9._+!-]*)\)?$")
+_REQ_NAME = re.compile(r"^\s*(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def _canonical_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _exact_pin(meta: email.message.Message, package: str) -> str:
+    """Return the version the wheel metadata pins ``package`` to (a single unconditional ``==X``).
+
+    The pin lives only in pyproject.toml; the smoke test derives the expected installed version
+    from the built wheel's own ``Requires-Dist`` so a dependency bump cannot desynchronize it.
+    Anything it cannot turn into one exact version fails loudly rather than guessing: wildcard
+    (``==1.2.*``), compound (``>=1,<2``), arbitrary-equality (``===``), loose, conditional
+    (environment-marker) or duplicate requirements for the package.
+    """
+    target = _canonical_name(package)
+    found: list[str] = []
+    for requirement in meta.get_all("Requires-Dist") or []:
+        match = _REQ_NAME.match(requirement)
+        if match is None or _canonical_name(match.group("name")) != target:
+            continue
+        found.append(requirement)
+    if len(found) != 1:
+        raise SystemExit(
+            f"expected exactly one {package} requirement in wheel metadata, found {found}"
+        )
+    requirement = found[0]
+    body, marker, _ = requirement.partition(";")
+    if marker:
+        raise SystemExit(
+            f"{package} requirement is conditional (environment marker): {requirement!r}"
+        )
+    rest = body[_REQ_NAME.match(body).end() :]  # type: ignore[union-attr]
+    rest = re.sub(r"^\s*\[[^\]]*\]", "", rest).replace(" ", "")  # drop extras
+    exact = _EXACT_SPEC.match(rest)
+    if exact is None or "*" in rest or "," in rest:
+        raise SystemExit(f"{package} requirement is not a single exact ==X pin: {requirement!r}")
+    return exact.group("version")
 
 
 def _has_license_file(names: list[str]) -> bool:
@@ -129,6 +179,7 @@ def main() -> None:
     if not _has_license_file(sdist_names):
         raise SystemExit("sdist is missing the LICENSE file")
 
+    skfolio_pin = _exact_pin(meta, "skfolio")
     import_probe = f"""
 from pathlib import Path
 import equitytrace
@@ -144,8 +195,8 @@ if equitytrace.__version__ != {version!r} or version("equitytrace") != {version!
     raise SystemExit("installed version does not match pyproject")
 import skfolio
 from importlib.metadata import version as pkg_version
-if pkg_version("skfolio") != "1.2.3":
-    raise SystemExit(f"skfolio version {{pkg_version('skfolio')!r}} != '1.2.3'")
+if pkg_version("skfolio") != {skfolio_pin!r}:
+    raise SystemExit(f"skfolio version {{pkg_version('skfolio')!r}} != {skfolio_pin!r}")
 from equitytrace.portfolio.skfolio_adapter import mean_risk_minimum_variance_model
 model = mean_risk_minimum_variance_model()
 if model.solver != "CLARABEL":
