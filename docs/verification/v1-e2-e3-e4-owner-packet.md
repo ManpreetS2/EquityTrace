@@ -14,7 +14,7 @@ decision; nothing here transfers to a different SHA.
 | --- | --- | --- | --- |
 | E2 | SEC memory-failure repair (PR #42, production target `240d3c0f8b4d04b9f1d667e73b16b15b445820ac`) | Independent reviewer APPROVE of the exact source tip; merged into the integrated candidate (#44); candidate passes the full offline suite on its exact head (see the #44 verification comment). Financial/provenance semantics unchanged. | Accept the repair as the production identity for qualification. |
 | E3 | Pinned nine-case capacity adapter and independent oracle (PR #43, preparation only) | Independent reviewer APPROVE; adapter, oracle and 33 offline controls run; `--generate-manifests` reproduces all nine frozen case totals deterministically; evidence re-hashed (see §3). | Approve the generated manifests/hashes after independent review; select the guest (§2). |
-| E4 | Capacity qualification (the nine-case run) | **NOT RUN. Cannot run on the current candidate** (see §4: the execute path and the worker/controller split are not in it). | Separately authorize one run, exactly as in §5, after the preconditions in §6. |
+| E4 | Capacity qualification (the nine-case run) | **NOT RUN.** The worker/controller split and authorization-gated `--execute-authorized` path are implemented and tested offline in `omega/v1.0-executor-and-rc` (PR #55, preserving `PINNED_TREES` untouched), while CLI/gate invocation still refuses unless an owner-signed authorization and verified 4-GiB swap-free Linux guest are supplied. | Separately authorize one run, exactly as in §5, after selecting and verifying the 4-GiB Linux guest (§2, §6). |
 
 Nothing in this packet is a qualification result. A 25,000-fact synthetic pass or a single-process self-check is
 not evidence for the frozen 4-GiB gate.
@@ -68,13 +68,9 @@ never committed. The independent reviewer approves, per case:
 8. **Stated exclusions:** JPM and XOM historical continuity are excluded exactly as the frozen design states; no data
    is reacquired or invented; October 27 data is not substituted.
 
-## 4. Why E4 cannot be authorized yet
+## 4. Why E4 cannot be authorized yet (updated status in PR #55)
 
-On the current candidate `qualify_sec_capacity.py --execute-authorized` **always refuses**, and the runner is
-single-process, so its RSS includes the oracle; the frozen gate requires worker RSS apart from controller memory.
-The worker/controller split and the authorization-gated execute path exist only in the parked draft PR #45 (no tests
-for them yet; CLI not wired; see the assessment in §7). Until that work is reviewed and landed, there is nothing for
-an authorization to invoke. The decision to land it is separate from, and earlier than, the E4 authorization.
+Before PR #55 (`omega/v1.0-executor-and-rc`), `qualify_sec_capacity.py --execute-authorized` unconditionally refused and single-process measurement combined worker and oracle RSS. PR #55 landed the pinned worker/controller split (`capacity_split.py`, `capacity_worker.py`, `capacity_execute.py`), guest `observed_identifier` capture, CLI wiring, and offline split/execute tests without touching `PINNED_TREES`. E4 remains **NOT RUN / NOT AUTHORIZED** until the owner selects a verified 4-GiB swap-free Linux guest VM (§2), independently reviews the generated manifests (§3), and supplies an external signed `authorization.json`.
 
 ## 5. Exact authorization text (owner-written; agents must never write or sign it)
 

@@ -34,8 +34,8 @@ from sec_recovery_checks import write_json
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 REFUSAL = (
-    "Capacity execution is NOT implemented or authorized in this change. It requires E4 owner "
-    "authorization, one owner-approved guest platform, and a worker/controller measurement split."
+    "Capacity execution is NOT authorized. It requires E4 owner authorization, "
+    "one verified 4-GiB swap-free Linux guest, and the worker/controller split."
 )
 
 
