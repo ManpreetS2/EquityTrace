@@ -86,10 +86,8 @@ preflight compares some fields with what the process observes and only shape-che
   `case_ids` (must be exactly the nine frozen ids in order), `guest.system`, `guest.machine` and the
   `guest.memory_total_*` range (compared with the guest facts read from `/proc` and the cgroup limit), plus the
   separately observed requirement of zero swap.
-* **Shape-checked only, not verified against anything:** `guest.identifier` (any non-empty, non-placeholder text; it
-  is a label the owner supplies, so the run does **not** prove which VM or hypervisor it is: the owner or independent
-  reviewer must record that separately, see §2), `authorized_by` (non-empty, non-placeholder), and the timestamps
-  (timezone-aware, currently valid, window at most seven days).
+* **Compared with observation when Linux guest reports `/etc/machine-id` or hostname (mismatch refuses):** `guest.identifier` — in PR #55 (`scripts/capacity_execute.py`), `read_guest_facts()` captures Linux `observed_identifier` (`/etc/machine-id` if non-empty, else `platform.node()`), `evaluate_guest()` refuses if `observed_identifier` differs from declared `guest.identifier`, and `execution.json` records `identifier_verification`. Both owner and independent reviewer still record the underlying hypervisor/VM proof from §2.
+* **Shape-checked only (owner-supplied strings/window):** `authorized_by` (non-empty, non-placeholder text) and `authorized_at` / `expires_at` (timezone-aware ISO-8601, currently valid, window at most seven days).
 * Also refused, before anything is created: placeholder text in the checked text fields, an existing output
   directory, a dirty or non-Git checkout, a failed code pin or evidence verification, and any set environment variable
   whose name starts with `EQUITYTRACE_` or `FILINGEDGE_` or is exactly `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP` or
@@ -112,7 +110,7 @@ authorization and is not covered here.
 3. Platform selected and a dry check of the guest facts captured (`/proc/meminfo`, `/proc/swaps`, `swapon --show`).
 4. Generated manifests independently approved (§3) and the output directory chosen (new, outside the checkout).
 5. Candidate working tree clean and equal to the pinned production identity (§3 item 4).
-6. **Must resolve before any execute-path approval:** in the draft execute path `guest.identifier` is only attested (non-empty, non-placeholder text); nothing observes or compares it, so an authorization can name any VM label. Either make the path observe and compare an identity the guest can actually report (for example a machine or cgroup identifier the owner captured in the dry check), or explicitly accept it as an owner attestation and require the independent reviewer to record the VM identity from the §2 facts. The same applies to `authorized_by`.
+6. **Resolved in PR #55 (verify `guest.identifier` consistency at run time):** `scripts/capacity_execute.py` now captures Linux `observed_identifier` (`/etc/machine-id` else `platform.node()`), compares it against declared `guest.identifier` in `evaluate_guest()`, and logs `identifier_verification` in `execution.json`. Ensure the signed `authorization.json` sets `guest.identifier` to match the target VM's `/etc/machine-id` (or hostname if `/etc/machine-id` is absent) and that the independent reviewer records VM/hypervisor identity alongside `authorized_by` from §2.
 
 ## 7. Pin consequences for other changes (held PRs)
 
