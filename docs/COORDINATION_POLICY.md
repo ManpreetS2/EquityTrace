@@ -1,7 +1,7 @@
-<!-- COORDINATION-POLICY id=agent-coordination version=1.3.0 -->
+<!-- COORDINATION-POLICY id=agent-coordination version=1.4.0 -->
 # Agent coordination policy
 
-**Policy version:** 1.3.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover, stable primary leadership with worker reintegration, cross-project persistence, cross-project failover, persistent autonomous continuity, per-agent roster reconciliation)
+**Policy version:** 1.4.0 · **Adopted:** 2026-12-11 (owner directives: dynamic rotation, overnight autonomous execution, automatic failover, stable primary leadership with worker reintegration, cross-project persistence, cross-project failover, persistent autonomous continuity, per-agent roster reconciliation)
 **Status:** default for every project and every future project unless the owner explicitly overrides it for that project.
 
 This file is **byte-identical in every repository that adopts it** (currently the owner's approved projects). The version marker on the first line and the SHA-256 of the file are the identity of a version. It contains no project state. Each project keeps its own queues, checkpoints, ownership and handoff files; none of them are copied between projects.
@@ -198,9 +198,67 @@ The coordinator must verify this behavior in the installed environment with synt
 
 After every context compaction, restart, recovery wake-up and assignment completion, the coordinator reloads the owner directives, the project's operating agreement, `AGENTS.md`, this policy, and the handoff and board from disk, not from conversation memory, and then inspects **every agent individually**. For each agent it records in `COORDINATOR_HANDOFF.md` under "Agent roster": its assignment and project, its actual run status, provider availability (state from section 5, with evidence), last meaningful progress, any pending review or blocker, and its next eligible assignment. Any eligible idle agent with actionable work in any approved project is assigned immediately, and its execution is verified afterwards (section 5). One active worker never satisfies this check. It uses the existing recovery schedule; it adds no schedule or framework.
 
+## 22. Ready-to-run handoff packages (coordinator and worker)
+
+A thread reset, model/provider change, planned leadership transfer or worker replacement must resume the existing mission, not start a new discovery project. Maintain compact, current handoff packages at safe checkpoints so an unavailable outgoing agent is never required to reconstruct its own work. Use existing private coordinator handoff, project-local queue/checkpoint records and draft PRs; no new service, global orchestrator, duplicate status database or schedule. Packages are a structured view of existing state, not a second source of truth.
+
+### 22.1 Coordinator startup package (private, maintained by the lease holder)
+
+Keep one clearly marked **Current startup package** section in the existing private coordinator handoff. Replace the current snapshot rather than appending repeated copies; preserve existing historical evidence separately in the existing logs. Refresh it when owner instructions, leadership, provider capacity, task ownership, candidate tips or review/authorization state materially change, and before planned transfer or archive. Each field can link to the authoritative record rather than duplicating long material.
+
+Required fields:
+
+| Field | Required content |
+|---|---|
+| Identity and freshness | Package revision/timestamp, outgoing and designated incoming role, current lease holder/epoch as observed (not authorization to claim), policy version and exact source refs |
+| Mission and owner boundaries | Ordered approved projects, priority and completion criteria, owner directives, explicit pause/resume status, prohibited actions, pending owner decisions and what each blocks |
+| Repository resume map | Per-project exact remote candidate ref/SHA, relevant worktree paths and branch ownership, local/remote divergence and dirty-tree checkpoints, existing specs and tooling instructions, pending integration order |
+| Worker roster | Every configured eligible worker's actual provider/model/effort, thread identifier, current run state, ticket/branch/SHA, last progress, queue, reviewer and next eligible task; record exclusions and unavailable providers |
+| Resource ledger | Auth/qualification, account-pool relationships, quota/reset/credit evidence with timestamp and timezone, UNKNOWN when missing, privacy approval scope, billing limits, spending authorization and safe probe rules |
+| Action queue | Next three concrete executable actions, then ordered remaining tickets, owners, dependencies, acceptance criteria, review verdicts tied to exact tips, integration/release blockers |
+| Runtime recovery | Authoritative lease and board locations, worktree isolation, recovery schedule ID/owner/interval/next run and actual verified status, stale-local warning and safe handoff/rollback procedure |
+| Acceptance | What has actually been verified, what remains unverified, source links and one consolidated owner intervention list |
+
+Do not collect or copy secrets, API keys, session credentials, personal records, private corpus or health data. Keep cross-project/account/thread/local-path details private; a public project gets only its own sanitized work package. Do not transmit private source to an unqualified provider. Packages do not expand owner authorization.
+
+### 22.2 Worker assignment and replacement package
+
+For each active ticket keep the following compact packet in its existing queue/checkpoint or draft PR record. Refresh when the worker reaches a safe checkpoint, produces a reviewable change, is blocked, receives a REVISE, or is about to be replaced. The coordinator must be able to reconstruct it without the departing worker.
+
+```text
+WORK PACKAGE — <ticket ID / revision / UTC timestamp>
+Project and role: <project-local identifier; implement / review / test>
+Mission and outcome: <one concrete task; why it matters>
+Authority and scope: <allowed actions, paths, forbidden actions, dependencies>
+Start here: <project instructions, exact base SHA, branch/worktree, relevant files>
+Preserved state: <remote head, uncommitted checkpoint/owner, remaining changes>
+Evidence so far: <commands, results, failures, exact reviewed SHA and verdict>
+Finish criteria: <observable behavior, test commands, required evidence>
+Independent reviewer: <eligible non-author or pending reviewer assignment>
+Next action: <first executable step; blockers and safe alternatives>
+Return checkpoint: <ticket, exact SHA, status, tests, remaining work, review needs>
+```
+
+Provide only context necessary for the ticket. Do not give a worker the full coordinator's private multi-project package. Use supported thread messaging, worktree isolation and existing ownership guards. If a change is unfinished, record the local diff location and owner; never reset/stash/delete another worker's changes without authorization and reconciliation.
+
+### 22.3 Startup and transfer acceptance
+
+For planned transitions, outgoing agent checkpoints at a safe boundary, updates the package, and makes authorized recovery material accessible before archive. For emergencies, incoming agent uses the last durable package, reconciles exact remote heads, live lease, actual run state and cooldowns, marks stale or missing fields UNKNOWN, and continues safe actionable work without waiting for the unavailable predecessor.
+
+The incoming agent:
+1. Reads the package and applicable AGENTS.md, policy and project specs; checks freshness and resolves conflicts using owner authority, verified remote state and live runtime evidence. A package is a snapshot, not permission to override these.
+2. Acknowledges its role, task, allowed scope, exact starting tip, blockers, and next action in a short readback. For a coordinator, follow the atomic lease transfer and recovery acceptance in section 19; for a worker, do not claim leadership, acquire only the authorized ticket, preserve existing ownership and use the correct worktree.
+3. Executes the first authorized bounded action (or confirms actual worker delegation and execution for a coordinator). Verify a real output or supported execution evidence; a delivered message or plan is insufficient.
+4. Records package acceptance or exact remaining gaps in the existing handoff/queue. A planned coordinator migration is not complete until recovery is reconciled and one supported execution verified; if no eligible independent recovery is available, record the limitation and owner action required. An emergency takeover does not invent evidence or block all unrelated work.
+
+After compaction, reload the current package and perform the section 21 roster check instead of re-reading entire chat histories. Do not restart completed work, automatically replay stale messages, or run full discovery/qualification again for unchanged, already verified resources. Reverify volatile state, changed capabilities, unresolved blockers and authorization. Never allow package preparation to stop productive, nonconflicting workers.
+
+Measure handoff quality with observed time to acknowledged startup and first useful action, missing/stale fields, duplicate work, and recovery verification. Aim for one short startup turn with minimal readback and prompt useful execution; no guaranteed time bound or artificial quota use. At a safe boundary, validate the procedure for planned coordinator transfer, emergency recovery, worker replacement and context compaction using existing synthetic checks or bounded authorized runs. Record the result, not merely the existence of this policy.
+
 ## Version history
 
 - 1.0.0 (2026-12-11): initial canonical policy.
 - 1.1.0 (2026-12-11): section 17, cross-project failover (owner amendment: never leave the whole pool idle while another approved project has actionable work); removed a private project name from the shared text.
 - 1.2.0 (2026-12-11): sections 18–20, mandatory pre-idle gate, complete handoff acceptance and productivity-aware recovery.
 - 1.3.0 (2026-12-11): owner directive on stable leadership. Section 7 replaces automatic preferred-provider failback with stable primary leadership and worker reintegration (leadership changes only on a coordinator failure, insufficient usable allowance, or explicit owner instruction; a recovered provider rejoins as a worker; an explicit owner decision beats the default hierarchy; emergency successors inherit the full mission); sections 3, 6, 8, 16, 17 and 19 aligned; section 21 adds per-agent roster reconciliation.
+- 1.4.0 (2026-12-11): section 22, compact durable coordinator startup and worker replacement packages, readback and first-useful-action acceptance, reuse of existing records and no unnecessary rediscovery.
