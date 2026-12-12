@@ -1,9 +1,11 @@
 """Controller side of the worker/controller split.
 
 `WorkerExecutor` starts one WORKER process per case (`capacity_worker.py`) and talks to it over
-JSON lines. The worker runs production ingest and reconcile; this process (the controller) stages
-the pinned input bytes, builds the independent expected state, verifies the database read-only
-between worker commands and applies the gates. See `capacity_worker.py` for the role table.
+JSON lines. The worker runs all database operations (`ingest`, `reopen`, indexed lookup,
+digests, selective per-issuer reads, PIT counts, and `reconcile_run`); this controller stages
+the pinned input bytes, derives the independent expected state via `capacity_oracle`, compares
+returned digests/counts against it, and applies the gates. See `capacity_reads.py` and
+`capacity_worker.py` for the measurement ruling.
 
 Measurement rules (every one fails closed):
 
@@ -54,6 +56,9 @@ STRIPPED_ENV_PREFIXES = (
 EOF_MARKER = object()
 
 
+STRIPPED_ENV_NAMES = frozenset({"PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT"})
+
+
 class WorkerFailure(QualificationFailure):
     """The worker did not behave as a worker, or its measurements cannot be trusted."""
 
@@ -67,6 +72,7 @@ def worker_environment() -> dict[str, str]:
         key: value
         for key, value in os.environ.items()
         if not key.upper().startswith(STRIPPED_ENV_PREFIXES)
+        and key.upper() not in STRIPPED_ENV_NAMES
     }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
@@ -102,6 +108,7 @@ class WorkerExecutor:
         self._lines: queue.Queue = queue.Queue()
         self._staged = 0
         self._stderr = None
+        self._timed_out = False
 
     @property
     def database_path(self) -> Path:
@@ -123,16 +130,23 @@ class WorkerExecutor:
         )
         self.pid = self.proc.pid
         threading.Thread(target=self._pump, daemon=True).start()
-        hello = self._call({"command": "hello"}, self.startup_timeout)
-        if hello.get("worker_role") != "production-ingest-only":
-            raise WorkerFailure(f"Unexpected worker role: {hello.get('worker_role')!r}")
-        if self.expected_source_root is not None:
-            loaded = Path(str(hello.get("equitytrace_file"))).resolve()
-            root = self.expected_source_root.resolve()
-            if root not in loaded.parents:
-                raise WorkerFailure(
-                    f"Worker imported equitytrace from {loaded}, not from this checkout ({root})"
-                )
+        try:
+            hello = self._call({"command": "hello"}, self.startup_timeout)
+            if hello.get("worker_role") != "production-ingest-only":
+                raise WorkerFailure(f"Unexpected worker role: {hello.get('worker_role')!r}")
+            if self.expected_source_root is not None:
+                loaded = Path(str(hello.get("equitytrace_file"))).resolve()
+                root = self.expected_source_root.resolve()
+                if root not in loaded.parents:
+                    raise WorkerFailure(
+                        f"Worker imported equitytrace from {loaded}, not from this checkout "
+                        f"({root})"
+                    )
+        except Exception:
+            if self.proc.stdin is not None:
+                with contextlib.suppress(OSError):
+                    self.proc.stdin.close()
+            raise
         return hello
 
     def _pump(self) -> None:
@@ -142,8 +156,11 @@ class WorkerExecutor:
         self._lines.put(EOF_MARKER)
 
     def _call(self, request: dict, timeout: float) -> dict:
-        if self.proc is None or self.proc.stdin is None:
+        if self._timed_out:
+            raise WorkerFailure("Worker already timed out; refusing further commands")
+        if self.proc is None or self.proc.stdin is None or self.proc.stdin.closed:
             raise WorkerFailure("Worker is not running")
+        expected_command = request.get("command")
         try:
             self.proc.stdin.write((json.dumps(request, sort_keys=True) + "\n").encode())
             self.proc.stdin.flush()
@@ -152,6 +169,9 @@ class WorkerExecutor:
         try:
             line = self._lines.get(timeout=timeout)
         except queue.Empty:
+            self._timed_out = True
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
             raise WorkerFailure(
                 f"Worker pid {self.pid} gave no reply within {timeout:.0f}s; it was NOT terminated "
                 "(operator decision); the pipe is closed and nothing is retried"
@@ -162,11 +182,15 @@ class WorkerExecutor:
             reply = json.loads(line)
         except ValueError as error:
             raise WorkerFailure(f"Unreadable worker reply: {line[:200]!r}") from error
-        return self._validate(reply)
+        return self._validate(reply, expected_command=expected_command)
 
-    def _validate(self, reply: object) -> dict:
+    def _validate(self, reply: object, *, expected_command: object = None) -> dict:
         if not isinstance(reply, dict):
             raise WorkerFailure("Worker reply is not an object")
+        if expected_command is not None and reply.get("command") != expected_command:
+            raise WorkerFailure(
+                f"Worker reply command {reply.get('command')!r} != expected {expected_command!r}"
+            )
         if reply.get("pid") != self.pid:
             raise WorkerFailure(
                 f"Reply came from pid {reply.get('pid')!r}, not the worker this controller "
@@ -273,19 +297,28 @@ class WorkerExecutor:
             self.finished = result
             return result
         problems = []
-        try:
-            self._call({"command": "shutdown"}, self.exit_timeout)
-        except WorkerFailure as error:
-            problems.append(str(error))
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()  # type: ignore[union-attr]
+        if self._timed_out:
+            problems.append(f"Worker pid {self.pid} timed out earlier; skipped shutdown handshake")
+        elif self.proc.stdin is not None and not self.proc.stdin.closed:
+            try:
+                self._call({"command": "shutdown"}, self.exit_timeout)
+            except WorkerFailure as error:
+                problems.append(str(error))
+        if self.proc.stdin is not None:
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
         posix = hasattr(os, "wait4")
         result["os_peak_expected"] = posix
         deadline = time.monotonic() + self.exit_timeout
         status = None
         while time.monotonic() < deadline:
             if posix:
-                done, raw, usage = os.wait4(self.proc.pid, os.WNOHANG)
+                try:
+                    done, raw, usage = os.wait4(self.proc.pid, os.WNOHANG)
+                except ChildProcessError:
+                    status = self.proc.returncode if self.proc.returncode is not None else -1
+                    problems.append(f"Worker pid {self.pid} could not be reaped via wait4")
+                    break
                 if done:
                     status = os.waitstatus_to_exitcode(raw)
                     self.proc.returncode = status
@@ -302,8 +335,9 @@ class WorkerExecutor:
         elif status != 0:
             problems.append(f"Worker exited with status {status}")
         result["worker_exit_code"] = status
-        if self._stderr is not None:
-            self._stderr.close()
+        if self._stderr is not None and status is not None:
+            with contextlib.suppress(OSError):
+                self._stderr.close()
         if problems:
             result["error"] = "; ".join(problems)
         self.finished = result

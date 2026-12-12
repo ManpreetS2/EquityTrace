@@ -10,14 +10,15 @@ replaced by this wrapper.
 Every operation is verified against the independent oracle in `capacity_oracle`, never against
 the database it wrote.
 
-Process model. The accepted single-process mode (`InProcessExecutor`) runs the production
-operations inside the controller process, so its RSS includes the oracle; it is only for the
-offline controls. An authorized capacity run uses `capacity_split.WorkerExecutor`: production
-ingest and reconcile run in a separate WORKER process (`capacity_worker.py`), while this
-controller builds the pinned inputs, derives the independent expected state, verifies the
-database read-only between worker commands and applies the gates. Worker peak RSS is the worker
-process's own memory with nothing genuine excluded; controller memory is reported next to it and
-included in the guest-level assessment.
+Process model. The accepted single-process mode (`InProcessExecutor`) runs all operations inside
+the controller process, so its RSS includes the oracle; it is only for offline controls. An
+authorized capacity run uses `capacity_split.WorkerExecutor`: all database operations (ingest,
+reopen, indexed lookups, digests, selective reads, PIT counts, and `reconcile_run`) run inside a
+separate WORKER process (`capacity_worker.py`), while this controller sets up the case database
+schema and historical rows, stages pinned input bytes, derives expected state with the
+independent oracle, compares returned digests against it, and applies the gates. Worker peak RSS
+is the worker process's own memory with nothing genuine excluded; controller memory is reported
+next to it and included in the guest-level assessment.
 """
 
 from __future__ import annotations
@@ -126,10 +127,11 @@ def ticker_map(sources: list[IssuerSource]) -> bytes:
 def checked_digests(digests: dict[str, dict]) -> dict[str, dict]:
     """Worker-produced digests must have exactly the columns the independent oracle knows."""
     for table, digest in digests.items():
-        if digest["columns"] != COLUMNS[table]:
-            raise QualificationFailure(
-                f"{table} columns differ from the oracle's: {digest['columns']}"
-            )
+        if table not in COLUMNS:
+            raise QualificationFailure(f"unexpected digest table {table!r}")
+        if not isinstance(digest, dict) or digest.get("columns") != COLUMNS[table]:
+            cols = digest.get("columns") if isinstance(digest, dict) else None
+            raise QualificationFailure(f"{table} columns differ from the oracle's: {cols!r}")
     return digests
 
 
@@ -340,7 +342,7 @@ class CaseRunner:
         state = self.executor.read_state(
             {
                 "target_cik": target_cik,
-                "profile": str(profiles / f"{label}-first-read.json"),
+                "profile": str(profiles.resolve() / f"{label}-first-read.json"),
                 "diagnostic_index": self.diagnostic_index,
                 "publication_ciks": list(self.expected.publications),
                 "pit_boundaries": {name: value.isoformat() for name, value in boundaries.items()},
@@ -565,14 +567,20 @@ class CaseRunner:
     def _measurement_problems(self, final: dict) -> list[str]:
         """Missing, zero or inconsistent readings are failures, never silently skipped."""
         problems = []
+        seen_worker_pids: set[int] = set()
         for record in self.records:
             for key in ("worker_peak_rss_bytes", "worker_rss_bytes", "controller_peak_rss_bytes"):
                 if not valid_bytes(record.get(key)):
                     problems.append(f"{record['label']}: {key} missing or invalid")
+            wpid = record.get("worker_pid")
+            if isinstance(wpid, int) and not isinstance(wpid, bool):
+                seen_worker_pids.add(wpid)
             if self.executor.scope != InProcessExecutor.scope and (
-                record.get("worker_pid") == record.get("controller_pid")
+                wpid == record.get("controller_pid")
             ):
                 problems.append(f"{record['label']}: worker and controller share a process id")
+        if len(seen_worker_pids) > 1:
+            problems.append(f"worker pid changed across operations: {sorted(seen_worker_pids)}")
         sample = getattr(self, "final_sample", {})
         if "error" in sample:
             problems.append(f"final sample: {sample['error']}")
@@ -580,6 +588,11 @@ class CaseRunner:
             for key in ("worker_peak_rss_bytes", "controller_peak_rss_bytes"):
                 if not valid_bytes(sample.get(key)):
                     problems.append(f"final sample: {key} missing or invalid")
+            final_wpid = sample.get("worker_pid")
+            if seen_worker_pids and final_wpid not in seen_worker_pids:
+                problems.append(
+                    f"final sample worker pid {final_wpid!r} != earlier {sorted(seen_worker_pids)}"
+                )
         if "error" in final:
             problems.append(final["error"])
         elif final.get("os_peak_expected") and not valid_bytes(

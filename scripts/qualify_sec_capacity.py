@@ -1,11 +1,9 @@
-"""SEC capacity-qualification adapter: plan, evidence verification, generated-input manifests
-and offline controls.
+"""SEC capacity-qualification adapter: plan, evidence verification, generated-input manifests,
+offline controls, and authorization-gated worker/controller execution.
 
-Nothing here executes the frozen nine-case capacity matrix. `--execute-authorized` always
-refuses in this change: that
-needs the separately authorized E4 step, a worker/controller measurement split, and one
-owner-approved guest platform.
-No process is terminated, nothing is retried, and no network is used.
+Nothing here executes the frozen nine-case capacity matrix without an external owner-signed
+authorization file, clean pinned checkout, verified evidence, and verified 4-GiB swap-disabled
+Linux guest. No process is terminated, nothing is retried, and no network is used.
 """
 
 from __future__ import annotations
@@ -189,10 +187,39 @@ def main() -> int:
         "--snapshot", type=Path, help="private snapshot directory (outside this checkout)"
     )
     parser.add_argument("--output", type=Path, help="NEW directory outside this checkout")
+    parser.add_argument(
+        "--authorization",
+        type=Path,
+        help="external owner-signed authorization JSON (required for --execute-authorized)",
+    )
     args = parser.parse_args()
     if args.execute_authorized:
-        print(REFUSAL, file=sys.stderr)
-        return 2
+        from capacity_execute import ExecutionRefused, run_authorized
+
+        if not (args.review and args.snapshot and args.output and args.authorization):
+            print(
+                f"{REFUSAL} (--review, --snapshot, --output, and --authorization are required)",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            summary = run_authorized(
+                repository=REPOSITORY,
+                review=args.review,
+                snapshot=args.snapshot,
+                output=args.output,
+                authorization_path=args.authorization,
+                cases_factory=lambda: build_cases(
+                    load_matrix(args.review),
+                    load_json(args.review / "deterministic-seeds.json"),
+                    Corpus(args.snapshot, load_json(args.review / "coverage.json")),
+                ),
+            )
+        except ExecutionRefused as error:
+            print(f"ExecutionRefused: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(summary, indent=2))
+        return 0 if summary["status"] == "passed" else 1
     if (args.verify_evidence or args.generate_manifests) and not (args.review and args.snapshot):
         parser.error("--review and --snapshot are required")
     if args.verify_evidence:

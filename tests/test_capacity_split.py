@@ -1,0 +1,329 @@
+"""Comprehensive offline tests for PR #45 worker/controller split & authorization executor."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import capacity_adapter as adapter  # noqa: E402
+import capacity_corpus as corpus  # noqa: E402
+import capacity_execute as execute  # noqa: E402
+import capacity_oracle as oracle  # noqa: E402
+import capacity_reads as reads  # noqa: E402
+import capacity_split as split  # noqa: E402
+import capacity_transport as transport  # noqa: E402
+import capacity_worker as worker  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _linux_facts(**overrides: object) -> dict:
+    base: dict = {
+        "system": "Linux",
+        "machine": "x86_64",
+        "release": "6.8.0",
+        "python": "3.12.0",
+        "supported": True,
+        "memory_total_bytes": 4 * execute.GIB - 128 * 1024 * 1024,
+        "swap_total_bytes": 0,
+        "swap_devices": [],
+        "observed_identifier": "vm-test-host-01",
+    }
+    base.update(overrides)
+    return base
+
+
+def _auth_doc(output: Path, *, head: str = "a" * 40, now: datetime | None = None) -> dict:
+    ts = now or datetime.now(UTC)
+    return {
+        "schema": execute.SCHEMA,
+        "statement": execute.AUTHORIZATION_STATEMENT,
+        "harness_head": head,
+        "production_sha": execute.PRODUCTION_SHA,
+        "src_tree": execute.PINNED_TREES["src/equitytrace"],
+        "evidence": {
+            "package_id": execute.PACKAGE_ID,
+            "snapshot_final_manifest_sha256": execute.SNAPSHOT_FINAL_MANIFEST_SHA256,
+            "design_pin": execute.DESIGN_PIN,
+        },
+        "output_directory": str(output),
+        "guest": {
+            "system": "Linux",
+            "machine": "x86_64",
+            "memory_total_min_bytes": execute.GUEST_MEMORY_MIN,
+            "memory_total_max_bytes": execute.GUEST_MEMORY_MAX,
+            "identifier": "vm-test-host-01",
+        },
+        "case_ids": list(execute.FROZEN_CASE_IDS),
+        "authorized_by": "test-reviewer",
+        "authorized_at": (ts - timedelta(minutes=5)).isoformat(),
+        "expires_at": (ts + timedelta(days=1)).isoformat(),
+    }
+
+
+def test_reads_tables_and_order_by_match_oracle():
+    assert reads.TABLES == oracle.TABLES
+    assert reads.ORDER_BY == oracle.ORDER_BY
+
+
+def test_worker_mini_case_matches_inprocess_oracle_and_isolation(tmp_path):
+    spec = corpus.mini_cases(history_rows=20)[0]
+    inproc = adapter.CaseRunner(spec, tmp_path / "inproc", diagnostic_index=True).run()
+    assert inproc["status"] == "passed"
+
+    worker_dir = tmp_path / "worker"
+    executor = split.WorkerExecutor(worker_dir, expected_source_root=REPO / "src")
+    hello = executor.start()
+    try:
+        assert hello["worker_role"] == "production-ingest-only"
+        assert hello["forbidden_modules_loaded"] == []
+    finally:
+        # CaseRunner owns lifecycle cleanly once started via fresh dir.
+        executor.finish()
+
+    split_dir = tmp_path / "split"
+    split_runner = adapter.CaseRunner(
+        spec,
+        split_dir,
+        diagnostic_index=True,
+        executor=split.WorkerExecutor(split_dir, expected_source_root=REPO / "src"),
+    )
+    split_res = split_runner.run()
+    assert split_res["status"] == "passed", split_res
+    assert split_res["measurement_scope"] == "separate_worker_process"
+    assert split_res["operations_completed"] == inproc["operations_completed"]
+    assert split_res["guest_level_rss_upper_bound_bytes"] == (
+        split_res["worker_peak_rss_bytes"] + split_res["controller_peak_rss_bytes"]
+    )
+    # Worker PID stayed constant and distinct from controller PID.
+    pids = {r["worker_pid"] for r in split_runner.records}
+    assert len(pids) == 1 and next(iter(pids)) != os.getpid()
+    if sys.platform != "win32":
+        assert split.valid_bytes(split_res["measurement_final"]["worker_os_peak_rss_bytes"])
+
+
+def test_pre_encoded_transport_matches_inprocess_bytes():
+    raw_inputs = adapter.IngestInputs(
+        ticker="AAPL",
+        cik="0000320193",
+        ticker_map=b'{"0":{"cik_str":320193,"ticker":"AAPL","title":"Apple Inc."}}',
+        primary=b'{"cik":"0000320193","tickers":["AAPL"],"filings":{"recent":{}}}',
+        facts=b'{"cik":320193,"facts":{}}',
+        archives={"arch.json": b'{"ok":true}'},
+    )
+    encoded_inputs = adapter.IngestInputs(
+        encoded=True,
+        ticker=raw_inputs.ticker,
+        cik=raw_inputs.cik,
+        ticker_map=split.encode(raw_inputs.ticker_map),
+        primary=split.encode(raw_inputs.primary),
+        facts=split.encode(raw_inputs.facts),
+        archives={k: split.encode(v) for k, v in raw_inputs.archives.items()},
+    )
+    t_raw = transport.OfflineSecTransport()
+    t_raw.register_ticker_map(raw_inputs.ticker_map)
+    t_enc = transport.OfflineSecTransport(pre_encoded=True)
+    t_enc.register_ticker_map(encoded_inputs.ticker_map)
+    url = "https://www.sec.gov/files/company_tickers.json"
+    import httpx
+
+    assert (
+        t_raw.handle_request(httpx.Request("GET", url)).content
+        == t_enc.handle_request(httpx.Request("GET", url)).content
+    )
+
+
+def test_worker_reply_validation_and_timeout_cleanup(tmp_path, monkeypatch):
+    ex = split.WorkerExecutor(tmp_path / "exec", expected_source_root=REPO / "src")
+    ex.pid = 999999
+
+    valid = {
+        "pid": 999999,
+        "command": "digests",
+        "forbidden_modules_loaded": [],
+        "rss_bytes": 1024,
+        "peak_rss_bytes": 2048,
+        "seconds": 0.1,
+        "ok": True,
+    }
+    assert ex._validate(dict(valid), expected_command="digests")["pid"] == 999999
+
+    bad_cases = [
+        ("not an object", "not an object"),
+        ({**valid, "pid": 123}, "not the worker this controller started"),
+        ({**valid, "pid": os.getpid()}, None),
+        ({**valid, "command": "other"}, "!= expected 'digests'"),
+        ({**valid, "forbidden_modules_loaded": ["capacity_oracle"]}, "controller-only"),
+        ({**valid, "rss_bytes": 0}, "rss_bytes"),
+        ({**valid, "peak_rss_bytes": True}, "peak_rss_bytes"),
+        ({**valid, "seconds": True}, "operation duration"),
+        ({**valid, "ok": False, "error_type": "Boom", "error": "nope"}, "Boom: nope"),
+    ]
+    for bad, _match in bad_cases:
+        if bad != "not an object" and bad.get("pid") == os.getpid():
+            ex.pid = os.getpid()
+        else:
+            ex.pid = 999999
+        with pytest.raises(split.WorkerFailure):
+            ex._validate(bad, expected_command="digests")
+
+    # Timeout poisons executor and skips shutdown _call cleanly without retry.
+    ex2 = split.WorkerExecutor(tmp_path / "t", operation_timeout=0.05)
+    ex2.start()
+    try:
+        # Inject an empty queue timeout directly on a synthetic wait without killing child.
+        import queue
+
+        monkeypatch.setattr(ex2._lines, "get", lambda timeout: (_ for _ in ()).throw(queue.Empty()))
+        with pytest.raises(split.WorkerFailure, match="NOT terminated"):
+            ex2._call({"command": "digests", "tables": ["issuers"]}, timeout=0.05)
+        assert ex2._timed_out is True
+        with pytest.raises(split.WorkerFailure, match="timed out"):
+            ex2._call({"command": "digests", "tables": ["issuers"]}, timeout=0.05)
+    finally:
+        fin = ex2.finish()
+        assert "timed out earlier" in fin["error"]
+
+
+def test_worker_source_root_mismatch_fails_closed(tmp_path):
+    ex = split.WorkerExecutor(tmp_path / "wrong-root", expected_source_root=tmp_path / "other")
+    with pytest.raises(split.WorkerFailure, match="not from this checkout"):
+        ex.start()
+    ex.finish()
+
+
+def test_worker_environment_strips_python_and_proxy_vars(monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "/evil")
+    monkeypatch.setenv("EQUITYTRACE_TEST", "1")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9999")
+    env = split.worker_environment()
+    assert "PYTHONPATH" not in env
+    assert "EQUITYTRACE_TEST" not in env
+    assert "HTTP_PROXY" not in env
+    assert set(worker.FORBIDDEN_MODULES) >= {
+        "capacity_oracle",
+        "capacity_corpus",
+        "capacity_evidence",
+        "capacity_adapter",
+        "capacity_split",
+        "capacity_execute",
+        "qualify_sec_capacity",
+    }
+
+
+def test_validate_authorization_and_evaluate_guest_matrix(tmp_path):
+    now = datetime.now(UTC)
+    out = tmp_path / "out"
+    base = _auth_doc(out, now=now)
+    assert execute.validate_authorization(base, head="a" * 40, output=out, now=now) == []
+
+    mutations = [
+        {**base, "schema": "wrong"},
+        {**base, "statement": "different"},
+        {**base, "harness_head": "b" * 40},
+        {**base, "production_sha": "0" * 40},
+        {**base, "src_tree": "0" * 40},
+        {**base, "evidence": {**base["evidence"], "design_pin": "changed"}},
+        {**base, "output_directory": str(tmp_path / "other")},
+        {**base, "case_ids": list(reversed(execute.FROZEN_CASE_IDS))},
+        {**base, "authorized_by": "OWNER_PLACEHOLDER"},
+        {**base, "guest": {**base["guest"], "identifier": "TODO"}},
+        {**base, "expires_at": (now - timedelta(minutes=1)).isoformat()},
+        {**base, "expires_at": (now + timedelta(days=10)).isoformat()},
+        {**base, "authorized_at": datetime.now().isoformat()},  # naive
+    ]
+    for bad in mutations:
+        assert execute.validate_authorization(bad, head="a" * 40, output=out, now=now)
+
+    assert execute.evaluate_guest(_linux_facts(), base["guest"]) == []
+    assert execute.evaluate_guest(_linux_facts(supported=False), base["guest"])
+    assert execute.evaluate_guest(_linux_facts(swap_total_bytes=4096), base["guest"])
+    assert execute.evaluate_guest(
+        _linux_facts(cgroup_memory_limit_bytes=2 * execute.GIB), base["guest"]
+    )
+    assert execute.evaluate_guest(_linux_facts(observed_identifier="other-vm"), base["guest"])
+    # Missing declared memory keys produce problems list instead of KeyError.
+    bad_decl = {"system": "Linux", "machine": "x86_64", "identifier": "vm-test-host-01"}
+    assert execute.evaluate_guest(_linux_facts(), bad_decl)
+
+
+def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path, monkeypatch):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    out_bad = tmp_path / "out-inproc"
+    now = datetime.now(UTC)
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(json.dumps(_auth_doc(out_bad, head="a" * 40, now=now)))
+
+    monkeypatch.setattr(execute, "git_state", lambda r: {"head": "a" * 40, "dirty": False})
+    monkeypatch.setattr(execute, "require_pin", lambda r: {"pin_matches": True})
+    monkeypatch.setattr(execute, "verify_evidence", lambda r, s, repo: {"ok": True})
+
+    fake_specs = [
+        corpus.CaseSpec(cid, (), corpus.mini_cases()[0].target, 0, 0)
+        for cid in execute.FROZEN_CASE_IDS
+    ]
+    with pytest.raises(execute.ExecutionRefused, match="independent worker memory"):
+        execute.run_authorized(
+            repository=repo_dir,
+            review=repo_dir,
+            snapshot=repo_dir,
+            output=out_bad,
+            authorization_path=auth_path,
+            cases_factory=lambda: fake_specs,
+            guest_probe=_linux_facts,
+            environ={},
+            executor_factory=lambda d: adapter.InProcessExecutor(d),
+        )
+    assert not out_bad.exists()
+
+    # Now stub CaseRunner and fake independent executor, failing on the second case.
+    out_ok = tmp_path / "out-run"
+    auth_path.write_text(json.dumps(_auth_doc(out_ok, head="a" * 40, now=now)))
+    seen_started: list[float | None] = []
+
+    class FakeIndependentExecutor:
+        independent_measurement = True
+
+    class FakeRunner:
+        def __init__(self, spec, directory, diagnostic_index=False, executor=None):
+            self.spec = spec
+            self.directory = directory
+
+        def run(self, started=None):
+            seen_started.append(started)
+            self.directory.mkdir(parents=True, exist_ok=True)
+            status = "failed" if self.spec.case_id == execute.FROZEN_CASE_IDS[1] else "passed"
+            (self.directory / "result.json").write_text(json.dumps({"status": status}))
+            return {"status": status, "failure": "boom" if status == "failed" else None}
+
+    monkeypatch.setattr(execute, "CaseRunner", FakeRunner)
+    summary = execute.run_authorized(
+        repository=repo_dir,
+        review=repo_dir,
+        snapshot=repo_dir,
+        output=out_ok,
+        authorization_path=auth_path,
+        cases_factory=lambda: fake_specs,
+        guest_probe=_linux_facts,
+        environ={},
+        executor_factory=lambda d: FakeIndependentExecutor(),
+    )
+    assert summary["status"] == "stopped"
+    assert summary["stopped_after"] == execute.FROZEN_CASE_IDS[1]
+    assert summary["not_run"] == execute.FROZEN_CASE_IDS[2:]
+    assert len(seen_started) == 2 and all(isinstance(s, float) for s in seen_started)
+    sums = (out_ok / "SHA256SUMS").read_text().splitlines()
+    inv = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in sums}
+    assert "authorization.json" in inv and "matrix-result.json" in inv and "execution.json" in inv
+    assert inv["authorization.json"] == hashlib.sha256(auth_path.read_bytes()).hexdigest()

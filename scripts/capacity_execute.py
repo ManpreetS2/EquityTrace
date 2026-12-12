@@ -23,6 +23,7 @@ import platform
 import re
 import shutil
 import sys
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -101,6 +102,13 @@ def read_guest_facts() -> dict:
             limit = Path("/sys/fs/cgroup/memory.max")
             if limit.exists() and limit.read_text().strip().isdigit():
                 facts["cgroup_memory_limit_bytes"] = int(limit.read_text().strip())
+            machine_id_path = Path("/etc/machine-id")
+            if machine_id_path.exists():
+                raw_mid = machine_id_path.read_text().strip()
+                if raw_mid:
+                    facts["observed_identifier"] = raw_mid
+            elif platform.node():
+                facts["observed_identifier"] = platform.node()
         except (OSError, KeyError, ValueError, IndexError) as error:
             facts["unreadable"] = f"{type(error).__name__}: {error}"
     return facts
@@ -124,13 +132,35 @@ def evaluate_guest(facts: dict, declared: dict) -> list[str]:
             f"guest arch {facts.get('machine')!r} != authorized {declared.get('machine')!r}"
         )
     memory = facts.get("memory_total_bytes")
-    effective = min(memory, facts.get("cgroup_memory_limit_bytes", memory)) if memory else None
-    if not isinstance(effective, int) or not (GUEST_MEMORY_MIN <= effective <= GUEST_MEMORY_MAX):
+    effective = (
+        min(memory, facts.get("cgroup_memory_limit_bytes", memory))
+        if isinstance(memory, int) and not isinstance(memory, bool)
+        else None
+    )
+    decl_min = declared.get("memory_total_min_bytes")
+    decl_max = declared.get("memory_total_max_bytes")
+    if (
+        not isinstance(effective, int)
+        or isinstance(effective, bool)
+        or not (GUEST_MEMORY_MIN <= effective <= GUEST_MEMORY_MAX)
+    ):
         problems.append(f"guest memory {effective!r} is outside the frozen 4-GiB envelope")
     elif not (
-        declared["memory_total_min_bytes"] <= effective <= declared["memory_total_max_bytes"]
+        isinstance(decl_min, int)
+        and not isinstance(decl_min, bool)
+        and isinstance(decl_max, int)
+        and not isinstance(decl_max, bool)
+        and decl_min <= effective <= decl_max
     ):
         problems.append(f"guest memory {effective} is outside the authorized range")
+    if (
+        facts.get("observed_identifier")
+        and declared.get("identifier") != facts["observed_identifier"]
+    ):
+        problems.append(
+            f"guest identifier {facts['observed_identifier']!r} != authorized "
+            f"{declared.get('identifier')!r}"
+        )
     if facts.get("swap_total_bytes") != 0 or facts.get("swap_devices"):
         problems.append("swap is not disabled on the guest")
     return problems
@@ -185,7 +215,10 @@ def validate_authorization(auth: object, *, head: str, output: Path, now: dateti
     }
     if auth["evidence"] != expected_evidence:
         problems.append("authorization names different evidence than the pinned package")
-    if not _text(auth["output_directory"]) or Path(auth["output_directory"]) != output:
+    if (
+        not _text(auth["output_directory"])
+        or Path(auth["output_directory"]).resolve() != output.resolve()
+    ):
         problems.append("authorization names a different output directory")
     if auth["case_ids"] != FROZEN_CASE_IDS:
         problems.append("authorization does not list exactly the nine frozen cases in order")
@@ -299,8 +332,9 @@ def preflight(
 
 def file_inventory(root: Path) -> dict[str, str]:
     inventory = {}
+    sums_path = root / "SHA256SUMS"
     for path in sorted(root.rglob("*")):
-        if path.is_file() and path.name != "SHA256SUMS":
+        if path.is_file() and path != sums_path:
             digest = hashlib.sha256()
             with path.open("rb") as handle:
                 for block in iter(lambda: handle.read(1 << 20), b""):
@@ -337,6 +371,23 @@ def run_authorized(
     specs = cases_factory()
     if [spec.case_id for spec in specs] != FROZEN_CASE_IDS:
         raise ExecutionRefused("The case list is not exactly the nine frozen cases in order")
+    factory = executor_factory or (
+        lambda directory: WorkerExecutor(
+            directory,
+            operation_timeout=GATES["operation_seconds"],
+            expected_source_root=repository / "src",
+        )
+    )
+    planned_runs: list[tuple[object, Path, object]] = []
+    for spec in specs:
+        directory = output / spec.case_id
+        executor = factory(directory)
+        if getattr(executor, "independent_measurement", False) is not True:
+            raise ExecutionRefused(
+                f"Executor for {spec.case_id} does not provide independent worker "
+                "memory measurement"
+            )
+        planned_runs.append((spec, directory, executor))
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(authorization_path, output / "authorization.json")
     write_json(
@@ -347,6 +398,9 @@ def run_authorized(
             "production": checked["production"],
             "evidence": checked["evidence"],
             "guest": checked["guest"],
+            "identifier_verification": (
+                "observed" if checked["guest"].get("observed_identifier") else "owner_attested"
+            ),
             "gates": GATES,
             "executor": "separate worker process per case",
             "network": "blocked in controller and worker",
@@ -355,25 +409,18 @@ def run_authorized(
             "controller_memory_at_start": process_memory(),
         },
     )
-    factory = executor_factory or (
-        lambda directory: WorkerExecutor(
-            directory,
-            operation_timeout=GATES["operation_seconds"],
-            expected_source_root=repository / "src",
-        )
-    )
     results: dict[str, dict] = {}
     stopped_after = None
     with network_blocked():
-        for spec in specs:
-            directory = output / spec.case_id
+        for spec, directory, executor in planned_runs:
+            started = time.perf_counter()
             runner = CaseRunner(
                 spec,
                 directory,
                 diagnostic_index=diagnostic_index,
-                executor=factory(directory),
+                executor=executor,
             )
-            results[spec.case_id] = runner.run()
+            results[spec.case_id] = runner.run(started=started)
             if results[spec.case_id]["status"] != "passed":
                 stopped_after = spec.case_id
                 break

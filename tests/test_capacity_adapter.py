@@ -319,7 +319,7 @@ def test_cli_plan_never_executes_and_execute_authorized_refuses(mods, tmp_path, 
 
     sys.argv = ["qualify_sec_capacity.py", "--execute-authorized"]
     assert cli.main() == 2
-    assert "NOT implemented or authorized" in capsys.readouterr().err
+    assert "are required" in capsys.readouterr().err
     with pytest.raises(mods.capacity_evidence.EvidenceError):
         cli.self_check(SCRIPTS.parent / "inside-checkout")
     assert not (SCRIPTS.parent / "inside-checkout").exists()

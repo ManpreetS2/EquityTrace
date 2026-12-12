@@ -32,7 +32,15 @@ for entry in (str(SCRIPTS.parent / "src"), str(SCRIPTS)):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
-FORBIDDEN_MODULES = ("capacity_oracle", "capacity_corpus", "capacity_evidence", "capacity_adapter")
+FORBIDDEN_MODULES = (
+    "capacity_oracle",
+    "capacity_corpus",
+    "capacity_evidence",
+    "capacity_adapter",
+    "capacity_split",
+    "capacity_execute",
+    "qualify_sec_capacity",
+)
 
 
 def forbidden_loaded() -> list[str]:
@@ -111,7 +119,30 @@ def main() -> int:
     with network_blocked():
         for line in sys.stdin:
             started = time.perf_counter()
-            request = json.loads(line)
+            try:
+                request = json.loads(line)
+            except ValueError as error:
+                reply(
+                    {
+                        "ok": False,
+                        "command": None,
+                        "error_type": type(error).__name__,
+                        "error": f"Malformed request JSON: {error}",
+                    },
+                    started,
+                )
+                continue
+            if not isinstance(request, dict):
+                reply(
+                    {
+                        "ok": False,
+                        "command": None,
+                        "error_type": "ValueError",
+                        "error": "Request must be a JSON object",
+                    },
+                    started,
+                )
+                continue
             if request.get("command") == "shutdown":
                 reply({"ok": True, "command": "shutdown"}, started)
                 return 0
