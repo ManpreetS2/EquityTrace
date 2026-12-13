@@ -430,6 +430,8 @@ def test_token_is_bound_to_its_output(harness, auth_mod, paths):
     other = output.parent / "other"
     with pytest.raises(auth_mod.AuthorizationRefused, match="different output"):
         harness.run(other, execute_authorized=True, authorization=token)
+    with pytest.raises(auth_mod.AuthorizationRefused, match="different output"):
+        harness._run_matrix(other, execute_authorized=True, authorization=token)
     with pytest.raises(ValueError):
         harness.run(output, self_check=True, authorization=token)
     assert not output.exists() and not other.exists()

@@ -120,14 +120,18 @@ class WorkerExecutor:
             raise WorkerFailure("Worker already started")
         self.directory.mkdir(parents=True, exist_ok=True)
         self._stderr = open(self.directory / "worker.stderr.log", "xb")  # noqa: SIM115
-        self.proc = subprocess.Popen(
-            [self.python, "-I", str(self.worker_script)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=self._stderr,
-            cwd=self.directory,
-            env=worker_environment(),
-        )
+        try:
+            self.proc = subprocess.Popen(
+                [self.python, "-I", str(self.worker_script)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._stderr,
+                cwd=self.directory,
+                env=worker_environment(),
+            )
+        except BaseException:
+            self._close_stderr()
+            raise
         self.pid = self.proc.pid
         threading.Thread(target=self._pump, daemon=True).start()
         try:
@@ -146,8 +150,16 @@ class WorkerExecutor:
             if self.proc.stdin is not None:
                 with contextlib.suppress(OSError):
                     self.proc.stdin.close()
+            # The child holds its own copy of the descriptor; release the controller's now so a
+            # failed handshake leaks no file handle even if finish() is never called.
+            self._close_stderr()
             raise
         return hello
+
+    def _close_stderr(self) -> None:
+        if self._stderr is not None:
+            with contextlib.suppress(OSError):
+                self._stderr.close()
 
     def _pump(self) -> None:
         assert self.proc is not None and self.proc.stdout is not None
@@ -335,9 +347,8 @@ class WorkerExecutor:
         elif status != 0:
             problems.append(f"Worker exited with status {status}")
         result["worker_exit_code"] = status
-        if self._stderr is not None and status is not None:
-            with contextlib.suppress(OSError):
-                self._stderr.close()
+        if status is not None:
+            self._close_stderr()
         if problems:
             result["error"] = "; ".join(problems)
         self.finished = result

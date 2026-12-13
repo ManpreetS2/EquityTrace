@@ -82,7 +82,7 @@ preflight compares some fields with what the process observes and only shape-che
 
 * **Compared with observation (mismatch refuses):** `harness_head` (must equal the clean checked-out commit),
   `production_sha` and `src_tree` (must equal the pinned values), `evidence` (must equal the pinned package, snapshot
-  manifest hash and design pin), `output_directory` (must equal the requested new path, outside the checkout),
+  manifest hash and design pin), `output_directory` (an absolute path equal to the requested new path, outside the checkout),
   `case_ids` (must be exactly the nine frozen ids in order), `guest.system`, `guest.machine` and the
   `guest.memory_total_*` range (compared with the guest facts read from `/proc` and the cgroup limit), plus the
   separately observed requirement of zero swap.

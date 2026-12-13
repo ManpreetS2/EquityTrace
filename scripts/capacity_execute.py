@@ -215,10 +215,11 @@ def validate_authorization(auth: object, *, head: str, output: Path, now: dateti
     }
     if auth["evidence"] != expected_evidence:
         problems.append("authorization names different evidence than the pinned package")
-    if (
-        not _text(auth["output_directory"])
-        or Path(auth["output_directory"]).resolve() != output.resolve()
-    ):
+    if not _text(auth["output_directory"]):
+        problems.append("output_directory is empty or a placeholder")
+    elif not Path(auth["output_directory"]).is_absolute():
+        problems.append("output_directory is not an absolute path")
+    elif Path(auth["output_directory"]).resolve() != output.resolve():
         problems.append("authorization names a different output directory")
     if auth["case_ids"] != FROZEN_CASE_IDS:
         problems.append("authorization does not list exactly the nine frozen cases in order")

@@ -434,8 +434,12 @@ def run(root, *, execute_authorized=False, self_check=False, authorization=None)
 def _run_matrix(root, *, execute_authorized=False, self_check=False, authorization=None):
     if execute_authorized == self_check:
         raise ValueError("Choose exactly one authorized run or normal self-check")
-    if execute_authorized and not is_valid_token(authorization):
-        raise AuthorizationRefused("Termination requires a preflight-checked authorization")
+    if execute_authorized:
+        # Defense in depth: re-check the token and its output binding here as well as in run().
+        if not is_valid_token(authorization):
+            raise AuthorizationRefused("Termination requires a preflight-checked authorization")
+        if authorization.output != Path(root).resolve():
+            raise AuthorizationRefused("Authorization was checked for a different output path")
     root.mkdir(parents=True, exist_ok=False)
     if execute_authorized:
         write_json(root / "authorization.json", dict(authorization.document))

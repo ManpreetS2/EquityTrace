@@ -202,6 +202,34 @@ def test_worker_source_root_mismatch_fails_closed(tmp_path):
     ex.finish()
 
 
+def test_worker_startup_failure_closes_stderr_handle(tmp_path):
+    """A failed handshake or spawn must not leave the controller's stderr log handle open."""
+    silent = tmp_path / "silent_worker.py"
+    silent.write_text("import sys\nsys.exit(0)\n")
+    ex = split.WorkerExecutor(tmp_path / "eof", worker_script=silent, startup_timeout=30)
+    with pytest.raises(split.WorkerFailure, match="closed its output unexpectedly"):
+        ex.start()
+    assert ex._stderr is not None and ex._stderr.closed
+    assert ex.finish()["worker_exit_code"] == 0
+
+    missing = split.WorkerExecutor(tmp_path / "nospawn", python=str(tmp_path / "no-python"))
+    with pytest.raises(OSError):
+        missing.start()
+    assert missing.proc is None
+    assert missing._stderr is not None and missing._stderr.closed
+
+
+def test_relative_output_directory_refused(tmp_path, monkeypatch):
+    """E4 parity with E5: a relative output_directory is refused even if it resolves correctly."""
+    now = datetime.now(UTC)
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "out"
+    doc = {**_auth_doc(out, now=now), "output_directory": "out"}
+    assert Path(doc["output_directory"]).resolve() == out.resolve()
+    problems = execute.validate_authorization(doc, head="a" * 40, output=out, now=now)
+    assert problems == ["output_directory is not an absolute path"]
+
+
 def test_worker_environment_strips_python_and_proxy_vars(monkeypatch):
     monkeypatch.setenv("PYTHONPATH", "/evil")
     monkeypatch.setenv("EQUITYTRACE_TEST", "1")
