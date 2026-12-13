@@ -219,6 +219,24 @@ def test_worker_startup_failure_closes_stderr_handle(tmp_path):
     assert missing._stderr is not None and missing._stderr.closed
 
 
+def test_worker_handshake_interrupt_closes_stderr_and_reraises(tmp_path, monkeypatch):
+    """A BaseException (e.g. KeyboardInterrupt) mid-handshake releases the pipe and the stderr
+    handle, exactly as an ordinary handshake failure does, and still propagates unchanged."""
+    waiting = tmp_path / "waiting_worker.py"
+    waiting.write_text("import sys\nsys.stdin.read()\n")
+    ex = split.WorkerExecutor(tmp_path / "interrupt", worker_script=waiting, startup_timeout=30)
+
+    def interrupted(request: dict, timeout: float) -> dict:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ex, "_call", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        ex.start()
+    assert ex.proc is not None and ex.proc.stdin is not None and ex.proc.stdin.closed
+    assert ex._stderr is not None and ex._stderr.closed
+    assert ex.finish()["worker_exit_code"] == 0
+
+
 def test_worker_runs_isolated_without_writing_bytecode(tmp_path):
     """-I ignores PYTHONDONTWRITEBYTECODE, so the worker needs -B to keep src/ free of .pyc."""
     package = tmp_path / "pkg"

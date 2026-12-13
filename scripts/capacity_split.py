@@ -1,10 +1,12 @@
 """Controller side of the worker/controller split.
 
 `WorkerExecutor` starts one WORKER process per case (`capacity_worker.py`) and talks to it over
-JSON lines. The worker runs all database operations (`ingest`, `reopen`, indexed lookup,
-digests, selective per-issuer reads, PIT counts, and `reconcile_run`); this controller stages
-the pinned input bytes, derives the independent expected state via `capacity_oracle`, compares
-returned digests/counts against it, and applies the gates. See `capacity_reads.py` and
+JSON lines. The controller opens the case database only once, before the worker starts, to
+create the schema and insert the synthetic history; it does no database reads or writes after
+that. Every database operation from then on runs in the worker (`ingest`, reopen, indexed
+lookup, digests, selective per-issuer reads, PIT counts, and `reconcile_run`); this controller
+stages the pinned input bytes, derives the independent expected state via `capacity_oracle`,
+compares returned digests/counts against it, and applies the gates. See `capacity_reads.py` and
 `capacity_worker.py` for the measurement ruling.
 
 Measurement rules (every one fails closed):
@@ -148,7 +150,9 @@ class WorkerExecutor:
                         f"Worker imported equitytrace from {loaded}, not from this checkout "
                         f"({root})"
                     )
-        except Exception:
+        except BaseException:
+            # BaseException, as on the spawn path: a KeyboardInterrupt during the handshake must
+            # also release the pipe and the stderr handle before it propagates.
             if self.proc.stdin is not None:
                 with contextlib.suppress(OSError):
                     self.proc.stdin.close()
