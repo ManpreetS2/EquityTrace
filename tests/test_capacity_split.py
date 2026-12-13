@@ -219,6 +219,29 @@ def test_worker_startup_failure_closes_stderr_handle(tmp_path):
     assert missing._stderr is not None and missing._stderr.closed
 
 
+def test_worker_runs_isolated_without_writing_bytecode(tmp_path):
+    """-I ignores PYTHONDONTWRITEBYTECODE, so the worker needs -B to keep src/ free of .pyc."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "probe_module.py").write_text("VALUE = 1\n")
+    marker = tmp_path / "imported.txt"
+    probe = tmp_path / "probe_worker.py"
+    probe.write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(package)!r})\n"
+        "import probe_module\n"
+        f"open({str(marker)!r}, 'w').write(f'{{probe_module.VALUE}} {{sys.flags.isolated}} "
+        "{sys.flags.dont_write_bytecode}')\n"
+    )
+    ex = split.WorkerExecutor(tmp_path / "nopyc", worker_script=probe, startup_timeout=30)
+    with pytest.raises(split.WorkerFailure, match="closed its output unexpectedly"):
+        ex.start()
+    assert ex.finish()["worker_exit_code"] == 0
+    assert ex.proc is not None and ex.proc.args[1:3] == ["-I", "-B"]
+    assert marker.read_text() == "1 1 1"
+    assert not list(tmp_path.rglob("__pycache__")) and not list(tmp_path.rglob("*.pyc"))
+
+
 def test_relative_output_directory_refused(tmp_path, monkeypatch):
     """E4 parity with E5: a relative output_directory is refused even if it resolves correctly."""
     now = datetime.now(UTC)

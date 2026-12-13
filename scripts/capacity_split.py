@@ -122,7 +122,9 @@ class WorkerExecutor:
         self._stderr = open(self.directory / "worker.stderr.log", "xb")  # noqa: SIM115
         try:
             self.proc = subprocess.Popen(
-                [self.python, "-I", str(self.worker_script)],
+                # -I ignores PYTHONDONTWRITEBYTECODE, so -B is what keeps the worker from writing
+                # .pyc files into the checkout's src tree.
+                [self.python, "-I", "-B", str(self.worker_script)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=self._stderr,
