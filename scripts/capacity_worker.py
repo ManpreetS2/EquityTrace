@@ -4,11 +4,12 @@ Process roles (also documented in docs/audits/v1-e3-capacity-adapter.md):
 
 * WORKER (this process): production `IngestionRepository.ingest_ticker`, `SecClient` HTTP decode,
   normalization, inserts, COMMIT, close, and `reconcile_run`. It also performs every database
-  read the controller verifies (`read_state`, `digests`, `reconcile` via `capacity_reads`), so
-  no database is opened in the controller. It reads the operation's pinned response bytes from
-  files the controller staged, so those bytes are in worker memory exactly as response bodies
-  would be. Network is blocked for the whole process lifetime. Its RSS is the frozen "worker
-  peak RSS" measurement, and nothing genuine is excluded from it.
+  read the controller verifies (`read_state`, `digests`, `reconcile` via `capacity_reads`). The
+  controller opens the database only once, before the worker starts, to create the schema and
+  insert synthetic history; it does no reads or writes after that. It reads the operation's pinned
+  response bytes from files the controller staged, so those bytes are in worker memory exactly as
+  response bodies would be. Network is blocked for the whole process lifetime. Its RSS is the frozen
+  "worker peak RSS" measurement, and nothing genuine is excluded from it.
 * CONTROLLER: builds the pinned inputs (fixture generation), derives expected state with the
   independent oracle, compares it against the state the worker reads back between operations,
   applies the gates and writes evidence. Its memory is reported separately and added to the
