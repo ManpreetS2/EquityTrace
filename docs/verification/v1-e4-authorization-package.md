@@ -78,7 +78,7 @@ Write this file **outside** the repository checkout, replacing only placeholder 
 }
 ```
 
-*(Note: `authorized_at` and `expires_at` must be timezone-aware ISO-8601 timestamps spanning at most 7 days, and `output_directory` must NOT exist beforehand.)*
+*(Note: `authorized_at` and `expires_at` must be timezone-aware ISO-8601 timestamps spanning at most 7 days, and `output_directory` must NOT exist beforehand. `authorized_by`, `output_directory` and the `guest` text fields are rejected as placeholders if they contain `<`, `>`, or the words `OWNER`, `TODO` or `FILL` in any letter case — write a name/ticket such as `J. Doe, release ticket 123`, not `Owner: J. Doe`. `tests/test_e4_authorization_package.py` keeps this template in step with `scripts/capacity_execute.py`.)*
 
 ---
 

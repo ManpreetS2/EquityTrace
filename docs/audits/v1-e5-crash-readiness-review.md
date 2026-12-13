@@ -127,6 +127,11 @@ checkout stays clean (never redirect into the repository, which would make `git.
 Both `<NEW_DIR_A>` and `<NEW_DIR_B>` must not exist. One authorized invocation schedules exactly six case databases and
 at most six worker terminations. It stops on the first failed observation.
 
+> **Superseded (2026-12-12):** `--execute-authorized` now also requires `--authorization <FILE>`, an
+> external `equitytrace-recovery-authorization-v1` JSON document with its own verbatim statement; without a
+> valid one the harness exits 2 before creating `<NEW_DIR_B>`. The command, schema and statement in
+> `docs/verification/v1-e5-authorization-package.md` govern; the template below is kept as review history.
+
 **Authorization text the owner must supply** (a template; filling it in is the owner's decision, not mine):
 
 > I authorize one invocation of `qualify_sec_recovery.py --execute-authorized` against harness commit

@@ -1,7 +1,11 @@
 """Finite disposable recovery qualification; termination requires separate authorization.
 
-Plan and self-check never terminate a process. The pending-COMMIT arm is
-explicitly ambiguous; no native-COMMIT timing claim or automatic retry loop.
+Plan and self-check never terminate a process. `--execute-authorized` (which kills synthetic
+qualification workers) additionally requires `--authorization FILE`, an external owner-signed
+`equitytrace-recovery-authorization-v1` document checked by `recovery_authorization.preflight`
+before the output directory is created or any worker is spawned; any problem exits 2.
+The pending-COMMIT arm is explicitly ambiguous; no native-COMMIT timing claim or automatic retry
+loop.
 """
 
 from __future__ import annotations
@@ -20,6 +24,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import duckdb
+from recovery_authorization import (
+    AUTHORIZATION_STATEMENT,
+    FROZEN_CASES,
+    MAX_AUTHORIZATION_WINDOW,
+    OPEN_SEQUENCES,
+    PHASES,
+    SCHEMA,
+    AuthorizationRefused,
+    is_valid_token,
+    preflight,
+)
 from sec_recovery_checks import (
     OTHER,
     TARGET,
@@ -35,15 +50,15 @@ from sec_recovery_checks import (
 from equitytrace.database import Database
 from equitytrace.repositories.ingestion import IngestionRepository
 
-PHASES = ("before_commit", "pre_or_during_commit", "after_ack")
-OPEN_SEQUENCES = ("direct_index_first", "recovery_close_index_first")
 LEASE_SECONDS = 90
 SCRIPT = Path(__file__).resolve()
+REPOSITORY = SCRIPT.parents[1]
 
 
 def plan():
     return {
         "termination_authorized": False,
+        "requires_external_authorization": True,
         "executed": False,
         "cases": 6,
         "phases": PHASES,
@@ -64,6 +79,15 @@ def plan():
             "retries",
         ],
         "product_review": "guarded reconciliation implemented; crash qualification remains pending",
+        "authorization": {
+            "flag": "--execute-authorized --output NEW_DIR --authorization FILE",
+            "schema": SCHEMA,
+            "statement": AUTHORIZATION_STATEMENT,
+            "cases": FROZEN_CASES,
+            "harness_sha256": hashlib.sha256(SCRIPT.read_bytes()).hexdigest(),
+            "max_window_days": MAX_AUTHORIZATION_WINDOW.days,
+            "refusal_exit_code": 2,
+        },
     }
 
 
@@ -379,10 +403,24 @@ def git_provenance():
     }
 
 
-def run(root, *, execute_authorized=False, self_check=False):
+def run(root, *, execute_authorized=False, self_check=False, authorization=None):
+    if execute_authorized:
+        # Fail closed before anything is created: only preflight() mints this token, and it is
+        # bound to exactly one resolved output directory.
+        if not is_valid_token(authorization):
+            raise AuthorizationRefused("Termination requires a preflight-checked authorization")
+        if authorization.output != Path(root).resolve():
+            raise AuthorizationRefused("Authorization was checked for a different output path")
+    elif authorization is not None:
+        raise ValueError("An authorization applies only to an authorized termination run")
     existed = root.exists()
     try:
-        _run_matrix(root, execute_authorized=execute_authorized, self_check=self_check)
+        _run_matrix(
+            root,
+            execute_authorized=execute_authorized,
+            self_check=self_check,
+            authorization=authorization,
+        )
     except BaseException as exc:
         # Never alter a previously existing directory when refusing its reuse.
         if not existed and root.exists():
@@ -393,10 +431,14 @@ def run(root, *, execute_authorized=False, self_check=False):
         raise
 
 
-def _run_matrix(root, *, execute_authorized=False, self_check=False):
+def _run_matrix(root, *, execute_authorized=False, self_check=False, authorization=None):
     if execute_authorized == self_check:
         raise ValueError("Choose exactly one authorized run or normal self-check")
+    if execute_authorized and not is_valid_token(authorization):
+        raise AuthorizationRefused("Termination requires a preflight-checked authorization")
     root.mkdir(parents=True, exist_ok=False)
+    if execute_authorized:
+        write_json(root / "authorization.json", dict(authorization.document))
     write_json(
         root / "environment.json",
         {
@@ -407,6 +449,15 @@ def _run_matrix(root, *, execute_authorized=False, self_check=False):
             "source_sha256": source_hashes(),
             "git": git_provenance(),
             "termination_authorized": execute_authorized,
+            "authorization": None
+            if authorization is None
+            else {
+                "schema": SCHEMA,
+                "document_sha256": authorization.document_sha256,
+                "checked_at": authorization.checked_at,
+                "git": dict(authorization.git),
+                "production": dict(authorization.production),
+            },
         },
     )
     coverage = []
@@ -465,7 +516,7 @@ def _run_matrix(root, *, execute_authorized=False, self_check=False):
         raise RecoveryMismatch("Acknowledgement race leaves ambiguous-arm coverage incomplete")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     for mode in (
@@ -480,10 +531,32 @@ def main():
     ):
         modes.add_argument(f"--{mode}", action="store_true")
     parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
-    if args.plan or not any(v for k, v in vars(args).items() if k != "output"):
+    parser.add_argument(
+        "--authorization",
+        type=Path,
+        help=f"external owner-signed {SCHEMA} JSON (required for --execute-authorized)",
+    )
+    args = parser.parse_args(argv)
+    selected = [k for k, v in vars(args).items() if k not in ("output", "authorization") and v]
+    if args.authorization is not None and not args.execute_authorized:
+        parser.error("--authorization applies only to --execute-authorized")
+    if args.execute_authorized:
+        # Refuse before --output is created or any worker is spawned.
+        try:
+            authorization = preflight(
+                repository=REPOSITORY,
+                harness=SCRIPT,
+                output=args.output,
+                authorization_path=args.authorization,
+            )
+        except AuthorizationRefused as error:
+            print(f"AuthorizationRefused: termination is NOT authorized: {error}", file=sys.stderr)
+            return 2
+        run(authorization.output, execute_authorized=True, authorization=authorization)
+        return 0
+    if args.plan or not selected:
         print(json.dumps(plan(), indent=2))
-        return
+        return 0
     if args.output is None:
         parser.error("--output must name a disposable qualification directory")
     if args.worker:
@@ -496,8 +569,9 @@ def main():
     elif args.retry:
         retry_case(args.output)
     else:
-        run(args.output, execute_authorized=args.execute_authorized, self_check=args.self_check)
+        run(args.output, self_check=args.self_check)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
