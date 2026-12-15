@@ -45,8 +45,12 @@ def _commands_in(name: str, text: str) -> list[tuple[str, int, list[str]]]:
             continue
         rest = match.group("rest")
         while rest.rstrip().endswith("\\") and index < len(lines):
-            rest = rest.rstrip()[:-1] + " " + lines[index].strip()
+            following = lines[index].strip()
+            if not following or following.startswith("```"):
+                break  # a dangling backslash never continues into a blank line or the closing fence
+            rest = rest.rstrip()[:-1] + " " + following
             index += 1
+        rest = rest.rstrip().removesuffix("\\")
         if "<" in rest:
             continue  # placeholder example: not machine-checkable
         try:
@@ -132,3 +136,14 @@ def test_a_renamed_option_in_a_multiline_command_fails_with_file_and_line() -> N
     )
     renamed = _commands_in("x.md", text.replace("rank", "ranking"))
     assert "x.md:2: unknown command 'ranking'" in str(_problem(*renamed[0]))
+
+
+def test_a_dangling_backslash_does_not_swallow_the_closing_fence() -> None:
+    text = (
+        "```bash\nuv run equitytrace rank \\\n```\n\nuv run equitytrace outside-the-fence\n\n"
+        "```bash\nuv run equitytrace rank --tickers AAPL\n```\n"
+    )
+    assert [(line, tokens) for _, line, tokens in _commands_in("x.md", text)] == [
+        (2, ["rank"]),
+        (8, ["rank", "--tickers", "AAPL"]),
+    ]
