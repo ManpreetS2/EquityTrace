@@ -20,9 +20,11 @@ PRs #56 (CLI documentation drift guard), #58 (exact candidate checkout
 instructions), and #64 (SEC cache TTL/refresh documentation) have independent
 APPROVE reviews and passing exact-head CI. Their changed paths are limited to
 one test file and two documentation files; `src/equitytrace`, `uv.lock`, and
-`pyproject.toml` remain unchanged. They are approved for isolated candidate
-inclusion, not merged to `main`. Re-run complete CI and independent review on
-the combined candidate SHA; individual PR checks do not transfer.
+`pyproject.toml` remain unchanged. Their reviewed commits are now included on
+the isolated #55 candidate branch; none of those PRs is merged to `main`.
+Targeted CLI documentation tests pass on the combined branch. Re-run complete
+CI and independent review on the combined candidate SHA; individual PR checks
+do not transfer.
 
 Issue #63's multiline-command and dangling-continuation fixes are already in
 PR #56 head `490cedc`; no separate cherry-pick or ticket is needed. The
