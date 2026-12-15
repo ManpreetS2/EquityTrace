@@ -157,6 +157,10 @@ persisted run, HTML and JSON exports regenerate byte-identically.
 
 - Not investment advice; no guaranteed correctness or profitability
 - Provider-adjusted history ≠ vendor-vintage PIT prices
+- SEC mutable-response cache entries expire after 24 hours by default
+  (`EQUITYTRACE_SEC_CACHE_TTL_SECONDS`); expired entries require a fresh SEC
+  fetch, while archived submissions do not expire by age. `equitytrace ingest
+  --refresh` bypasses the cache and replaces entries after a successful fetch.
 - Split history used for market cap is retrieved retrospectively (not vendor-vintage PIT); after a
   failed or partial split refresh, market cap is unavailable until `market ingest-splits` is
   re-run over the full range ([recovery](docs/metrics.md))
