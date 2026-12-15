@@ -12,6 +12,10 @@ generation authorizes qualification or process termination.
    git rev-parse HEAD
    git rev-parse HEAD | grep -E '^[0-9a-f]{40}$'
    ```
+   PR #56 (head `490cedc`), PR #58, and PR #64 are independently approved
+   for candidate inclusion. Their individual green CI is not evidence for the
+   combined candidate: rerun the complete release gate and record its exact
+   head before any qualification decision.
 2. Verify production pins and required offline tools.
    ```bash
    uv lock --check --offline
@@ -126,7 +130,10 @@ no retry is authorized.
 
 ## E5 — crash and process-termination qualification
 
-E5 is independently authorized and must not be performed because E4 passed.
+E5 is independently authorized and must not be performed merely because E4
+passed.
+Run it only against final production ingestion code after any capacity-related
+repair is final. Its authorization remains separate from E4.
 
 ### 1. Normal-only preflight
 

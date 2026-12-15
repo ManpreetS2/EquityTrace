@@ -13,6 +13,34 @@ Both files are complete Markdown conversions of the **live Google Docs as read o
 
 An isolated draft combines the #38 product baseline with reviewed E2/E3/E5 source tips and this approved charter. Integrated source is not automatically independently reviewed, CI-passing, capacity-qualified, crash-qualified, merged, or released. Check the exact candidate PR head and [readiness ledger](docs/releases/v1.0-readiness.md). The approved charter and its source plans retain their original scope; this note records only candidate state.
 
+## Candidate queue update — 2026-12-15
+
+The current release-candidate PR is #55 on `omega/v1.0-executor-and-rc`.
+PRs #56 (CLI documentation drift guard), #58 (exact candidate checkout
+instructions), and #64 (SEC cache TTL/refresh documentation) have independent
+APPROVE reviews and passing exact-head CI. Their changed paths are limited to
+one test file and two documentation files; `src/equitytrace`, `uv.lock`, and
+`pyproject.toml` remain unchanged. They are approved for isolated candidate
+inclusion, not merged to `main`. Re-run complete CI and independent review on
+the combined candidate SHA; individual PR checks do not transfer.
+
+Issue #63's multiline-command and dangling-continuation fixes are already in
+PR #56 head `490cedc`; no separate cherry-pick or ticket is needed. The
+remaining correctness issues #22, #23, #24, and #26 have implementations in
+the candidate's open PRs #30, #32, and #31 respectively; these are not mainline
+merges and must not be reimplemented. Issue #25's package-smoke pin derivation
+is present in the candidate; dependency update PR #40 remains separate
+maintenance. Issue #27's remaining SEC cache documentation is in PR #64.
+Issue #28 has existing work in PRs #49, #50, #54, and #64; preserve the
+documented E4 hold on #49/#50 and do not duplicate that work.
+
+The owner selected a dedicated Hyper-V Ubuntu guest fixed at 4096 MiB RAM and
+zero swap. Actual guest resource/identity evidence, E4 manifest/oracle
+approval, separate E4 authorization, and separate E5 process-termination
+authorization are still outstanding. This platform selection authorizes no
+VM provisioning or qualification execution. Protected integration, merge,
+tagging, and publication remain separately owner-gated.
+
 ## Planning precedence and source of truth
 
 - **Implemented reality:** Live source code, migrations, tests, CI, open PRs, and releases are authoritative for what **actually exists**. A dated plan or old release note is not evidence that a feature is implemented, merged, or released.
