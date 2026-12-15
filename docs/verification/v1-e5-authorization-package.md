@@ -29,7 +29,9 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py \
 
 Confirm `matrix.json` in the self-check output shows `"status": "normal_controls_only"` and `"termination_executed": false`. Neither `--plan` nor `--self-check` needs or accepts `--authorization`.
 
-Refusal smoke check (must exit `2` and must not create the directory):
+Refusal check. Agents must not invoke `--execute-authorized`, even without an authorization file; the permitted agent evidence is the existing automated regression `uv run pytest tests/test_sec_recovery_auth.py::test_real_cli_refuses_before_creating_output -q` (real CLI, no token, exit `2`, output directory not created).
+
+**Owner-only (optional)** direct smoke check (must exit `2` and must not create the directory):
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py \

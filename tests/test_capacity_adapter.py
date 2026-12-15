@@ -315,6 +315,9 @@ def test_cli_plan_never_executes_and_execute_authorized_refuses(mods, tmp_path, 
     cli = mods.qualify_sec_capacity
     assert cli.plan()["executed"] is False and cli.plan()["capacity_execution"] == "NOT_AUTHORIZED"
     assert cli.plan()["cases"] == 9 and cli.plan()["target_operations"] == 55
+    platform = cli.plan()["guest_platform"]
+    assert platform.startswith("SELECTED, UNVERIFIED") and "Hyper-V" in platform
+    assert "4096 MiB" in platform and "not qualification evidence" in platform
     import sys
 
     sys.argv = ["qualify_sec_capacity.py", "--execute-authorized"]

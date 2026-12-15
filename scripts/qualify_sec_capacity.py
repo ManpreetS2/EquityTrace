@@ -63,7 +63,11 @@ def plan() -> dict:
                 "must equal the accepted E2 repair"
             ),
         },
-        "guest_platform": "OWNER_DEFERRED: not selected; this host is not qualification evidence",
+        "guest_platform": (
+            "SELECTED, UNVERIFIED: dedicated Hyper-V Ubuntu guest, fixed 4096 MiB, zero swap; "
+            "guest identity and resources are not yet evidenced, and this host is not "
+            "qualification evidence"
+        ),
         "oracle": "independent, derived from pinned input bytes and frozen clocks/run IDs",
     }
 

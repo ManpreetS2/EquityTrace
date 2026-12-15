@@ -41,7 +41,26 @@ Windows host competition must be stopped and the guest must use an isolated
 disk image. The guest platform must be independently measured; Docker, WSL,
 Lima, container flags, or host memory alone are not qualification evidence.
 
-Verify the guest facts inside Linux:
+Two kinds of evidence are required, and neither substitutes for the other:
+
+- **Owner-supplied, host side (Hyper-V).** Guest self-measurement cannot prove
+  these, and the harness does not observe them. Record them from the Hyper-V
+  host before any authorization is requested: the VM name and identity
+  (including its Hyper-V VM ID), the assigned startup memory of exactly
+  4096 MiB, **Dynamic Memory disabled**, the guest CPU architecture
+  (`x86_64` or `aarch64`), the virtual-disk path isolated from other
+  workloads, and confirmation that no competing workload runs on the host
+  during the run.
+- **Guest-observed (inside Linux).** The commands below prove only what the
+  guest itself reports: memory total, swap, machine identifier, and cgroup
+  limit. A guest reading of about 4 GiB does not show that the memory is
+  fixed rather than dynamic, nor which hypervisor or VM it is.
+
+The authorization's `guest.identifier` is the guest-observed machine
+identifier; the owner-supplied host-side facts are recorded alongside the run
+evidence and reviewed independently, not inferred from the guest.
+
+Verify the guest-observed facts inside Linux:
 
 ```bash
 uname -s -m
@@ -156,7 +175,17 @@ Confirm `matrix.json` reports:
 - `termination_executed: false`
 - six normal cases represented
 
-Also run and preserve the refusal smoke check:
+Refusal check. Agents must not invoke `--execute-authorized`, even without
+an authorization file. For agents, the permitted evidence is the existing
+automated regression, which runs the real CLI without a token and asserts exit
+`2` with the output directory not created:
+
+```bash
+uv run pytest tests/test_sec_recovery_auth.py::test_real_cli_refuses_before_creating_output -q
+```
+
+**Owner-only (optional):** the owner may additionally run the direct no-token
+smoke check; it must exit `2` before output creation or worker spawn.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py \
@@ -165,8 +194,6 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py \
 echo "exit=$?"
 test ! -e /tmp/e5-refuse-$$
 ```
-
-It must exit `2` before output creation or worker spawn.
 
 ### 2. Wait for separate owner authorization
 
