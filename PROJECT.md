@@ -32,9 +32,13 @@ remaining correctness issues #22, #23, #24, and #26 have implementations in
 the candidate's open PRs #30, #32, and #31 respectively; these are not mainline
 merges and must not be reimplemented. Issue #25's package-smoke pin derivation
 is present in the candidate; dependency update PR #40 remains separate
-maintenance. Issue #27's remaining SEC cache documentation is in PR #64.
-Issue #28 has existing work in PRs #49, #50, #54, and #64; preserve the
-documented E4 hold on #49/#50 and do not duplicate that work.
+maintenance and currently has a failing package-smoke check. Issue #27's
+remaining SEC cache documentation is in PR #64. For issue #28, items 1 and 3
+are in held PRs #49/#50, item 2 is in PR #54, item 4 is documented, and
+hypothetical-result labeling is already implemented in the candidate's
+report/export code. Preserve the documented E4 hold on #49/#50 and do not
+duplicate that work. These maintenance items do not authorize a dependency
+refresh or production-pin change in the v1.0 candidate.
 
 The owner selected a dedicated Hyper-V Ubuntu guest fixed at 4096 MiB RAM and
 zero swap. Actual guest resource/identity evidence, E4 manifest/oracle
