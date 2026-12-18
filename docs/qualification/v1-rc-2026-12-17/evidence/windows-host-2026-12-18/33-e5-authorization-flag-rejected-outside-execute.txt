@@ -1,0 +1,7 @@
+$ python scripts/qualify_sec_recovery.py --plan --authorization does-not-exist.json
+usage: qualify_sec_recovery.py [-h]
+                               [--plan | --execute-authorized | --self-check | --worker | --verify | --verify-normal | --minimal-open | --retry]
+                               [--output OUTPUT]
+                               [--authorization AUTHORIZATION]
+qualify_sec_recovery.py: error: --authorization applies only to --execute-authorized
+exit=2

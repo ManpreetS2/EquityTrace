@@ -1,0 +1,9 @@
+$ python -c "...read_guest_facts()..."
+{
+  "system": "Windows",
+  "machine": "AMD64",
+  "release": "11",
+  "python": "3.12.14",
+  "supported": false
+}
+exit=0

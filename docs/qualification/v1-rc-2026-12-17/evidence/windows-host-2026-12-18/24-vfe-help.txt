@@ -1,0 +1,17 @@
+$ .venv/Scripts/python.exe scripts/verify_fresh_environment.py --help
+usage: verify_fresh_environment.py [-h] --output OUTPUT --expected-sha
+                                   EXPECTED_SHA --cache CACHE
+                                   [--validate-only]
+
+Check a fresh, offline installation without touching an existing environment.
+This is an installation control, not a capacity, crash, or live-provider test.
+Outputs must be a new directory outside the checkout. No network fallback
+occurs.
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --expected-sha EXPECTED_SHA
+  --cache CACHE         existing local uv cache
+  --validate-only
+exit=0

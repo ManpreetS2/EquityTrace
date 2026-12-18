@@ -1,0 +1,386 @@
+# E4 — SEC capacity qualification package
+
+**Status: PREPARATION ONLY — NOT AUTHORIZED, NOT RUN.**
+Binds to candidate commit `d3a7d0161b7f942477110925ce937dfa81ce34e2`
+(tree `75bb04de1802a1a5ca5a2d61642ade38eb10eccb`). Digests:
+[`candidate-identity.json`](candidate-identity.json). Execution needs, in this
+order: independent review of this package, the host and guest evidence in §3,
+independent approval of the generated manifest at this commit (§4), and a
+separate owner-signed `equitytrace-capacity-authorization-v1` document (see
+[`e4-authorization-request-draft.md`](e4-authorization-request-draft.md)).
+
+Governing documents at the candidate (unchanged by this package):
+`docs/releases/v1.0-completion-spec.md`,
+`docs/verification/v1-e4-authorization-package.md`,
+`docs/verification/v1-qualification-checklist.md`. Where this package and
+those documents differ, the candidate documents and the code win, and the
+difference is a review finding.
+
+## 1. Candidate identity
+
+| Item | Value | How it is checked at run time |
+|---|---|---|
+| `harness_head` | `d3a7d0161b7f942477110925ce937dfa81ce34e2` | `capacity_execute.validate_authorization` requires it to equal `git rev-parse HEAD` on a clean tree (`git status --porcelain --untracked-files=all` empty) |
+| `production_sha` | `240d3c0f8b4d04b9f1d667e73b16b15b445820ac` | must equal `capacity_code_pin.PRODUCTION_SHA` |
+| `src_tree` | `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876` | must equal `PINNED_TREES["src/equitytrace"]`; `require_pin` also checks `uv.lock` `436ef02a…` and `pyproject.toml` `41beabe6…` live and refuses untracked importable files under the pinned paths |
+| `uv.lock` sha256 | `9bcf8f65921787494e5d5fc9dd7454595310acc92b22cacde4241c0336f8a889` | `uv lock --check --offline`, plus the pinned blob id |
+| `scripts/qualify_sec_capacity.py` sha256 | `7844d94d3c024b4a0e2c56cad02ef6007bb8abfd9caecf14c3bdd926e0893183` | informational; covered by `harness_head` |
+| Python | CPython 3.12 (`.python-version`); 3.12.14 was used for the Windows preparation evidence | recorded in `execution.json` via the guest facts |
+
+The E4 template has no `harness_sha256` field; the harness is bound by
+`harness_head` together with the clean-tree check.
+
+## 2. Oracles and corpus manifests
+
+The run uses only the private October 29 snapshot and its review package.
+Public Git carries their digests, never their bytes.
+
+| Identity | Value | Source of the pin |
+|---|---|---|
+| `package_id` | `review-snapshot-20261029T053350Z-v1` | `scripts/capacity_evidence.py` `PACKAGE_ID` |
+| Snapshot `FINAL-SHA256SUMS.json` sha256 | `87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf` | `SNAPSHOT_FINAL_MANIFEST_SHA256` |
+| `design_pin` | `92902bb5c04c34fe023da5c854f88bfe30a21e5b` | `DESIGN_PIN` |
+| Snapshot contents | 75 manifest entries; 24 recorded responses, each decoded body re-hashed | `verify_snapshot` |
+
+Review package (all 11 files must match; `SHA256SUMS` must list exactly these):
+
+| File | sha256 | Role |
+|---|---|---|
+| `capacity-matrix.json` | `c0de1241da6718c1540d803ea83824a2bc3acff2678e3da1b64a9ebe56387ce7` | frozen nine-case matrix (9 cases, 55 target operations, 56 setup publications) |
+| `deterministic-seeds.json` | `e643fcd5527cda04561a0a442b31ad6d56cb7dbf2b2b5c1ce4c5b441a974f3b8` | frozen clocks / run IDs for the oracle |
+| `coverage.json` | `6bbe772fd16b48a30548e67189f782375c87be8f91fc006d15176db11f1dd30e` | corpus coverage used to build cases |
+| `normalization-rules.json` | `f033da0843fa0d606b33d2f75785a3569678ba55b121cf92341f9cb5a43cf2e6` | normalization rules |
+| `snapshot-lock.json` | `c84675cf0db446e97cedede581b0e8a1ecdb423ebca40bd57f8b846d50fcd6d0` | snapshot lock |
+| `integrity-verification.json` | `92f12c3ffe8e9759fe113ba4dcafbc9b7e8307cad8c85d60e858994cde186c2d` | integrity record |
+| `manifest.json` | `d2ade112c742d305608f70a036e07c446f6763b7695e2f7c5d40ee4007996c7b` | package manifest |
+| `REVIEW.md` | `4b0cb364a6672dc5d59a23ac0a47d6b299e15a1f36cd2fe613d25af7c7743523` | review record |
+| `prepare_review.py` | `5d272ab550c1feb352155e44a30aa161ae39afd35143d65162e40fc1e3e9e312` | preparation script |
+| `finalize_review.py` | `18cd84ac440e2f71ca95e21aad12d72a778bdfb7668a385cdbd7a0f85132d493` | finalization script |
+| `review-flow.html` | `be151d3a9a940c7a1e8b041573f9e0fa110a8828dd89a6de0c5444685478e93e` | review flow |
+
+Frozen case order (`capacity_execute.FROZEN_CASE_IDS`, also the order in
+`capacity-matrix.json`): `corpus-AAPL`, `corpus-BRK-B`, `corpus-F`,
+`corpus-JNJ`, `corpus-MSFT`, `corpus-NVDA`, `corpus-XOM`, `joint-boundary`,
+`text-concentration`.
+
+**Oracle.** `scripts/capacity_oracle.py` (sha256 `d1da4c67…a3f9f`) derives
+expected results from the pinned input bytes and the frozen seeds,
+independently of the ingestion code. `--generate-manifests` checks for each
+case that the oracle's totals equal the frozen matrix
+(`oracle_totals_match_frozen_matrix`) and hashes every byte string the offline
+transport will serve.
+
+**Verified on the Windows preparation host** (offline, read-only;
+[`evidence/…/37-partial-review-package-digests.txt`](evidence/windows-host-2026-12-18/37-partial-review-package-digests.txt)):
+the partial archive on this host holds 4 of the package files.
+`REVIEW.md`, `capacity-matrix.json` and `manifest.json` match their pins. Its
+`SHA256SUMS` (sha256 `76a6be615b2cc57358f76e2c7d8d763a567217de2fcb0d8fabec16490105ef17`)
+lists exactly the 11 pinned entries. The matrix case ids equal
+`FROZEN_CASE_IDS`, with 9 cases, 55 target operations and 56 setup
+publications. The other 8 package files and the snapshot exist only in the
+owner's private archive, so `--verify-evidence` and `--generate-manifests`
+cannot run on this host.
+
+**Generated manifest at this commit — still to be produced.** The last
+reviewed manifest was generated at `e72b29f8…` (sha256
+`add291cbda6a1f0593ad0f81474791f185151fc1cba8139b0db17daaf02ef266`, reported on
+#61). The tree is identical, so a manifest regenerated at `d3a7d01…` should
+differ from it **only** at JSON pointers `/code/head` and
+`/code/production/head`. Its sha256 cannot be known in advance; it is recorded
+when it is generated (§5 step 4) and must then be approved independently.
+
+## 3. Guest specification and identity evidence
+
+Per the owner decision of 2026-12-18 (#66): one dedicated, disposable local
+Hyper-V Ubuntu guest; fixed 4096 MiB; Dynamic Memory off; zero swap; no paid
+or cloud resources. Hyper-V is not installed on the host yet. Enabling it
+needs elevation and a reboot, and happens only with the owner present.
+Nothing in this section has been executed.
+
+### 3.1 Expected configuration
+
+| Property | Required | Notes |
+|---|---|---|
+| Host | Windows 11 Pro 10.0.26300 x64, AMD Ryzen 7 7800X3D, 63.1 GiB RAM (recorded on #66) | host facts are recorded again on the day of the run |
+| Hypervisor | Hyper-V role (`Microsoft-Hyper-V-All`) | WSL2, Docker Desktop and container limits are **not** acceptable evidence |
+| VM | new, dedicated, Generation 2; proposed name `et-e4-qual-01` | no existing VM is reused or modified |
+| Startup memory | exactly 4096 MiB = 4294967296 bytes | `Set-VMMemory -StartupBytes 4096MB` |
+| Dynamic Memory | **disabled** | `Set-VMMemory -DynamicMemoryEnabled $false` |
+| Virtual processors | fixed count, proposed 4 | not a gate; recorded |
+| Disk | a new VHDX used by this VM only, no differencing parent | recorded with `Get-VHD` |
+| Checkpoints | automatic checkpoints disabled; at most one baseline checkpoint taken while the VM is off, before the run; none during the run | recorded with `Get-VMSnapshot` |
+| Secure Boot | on, template `MicrosoftUEFICertificateAuthority` (needed for Ubuntu) | recorded |
+| Network | `Default Switch` for setup only (clone, `uv` downloads); recommended disconnected during the run | the harness also blocks the network in-process |
+| Guest OS | Ubuntu Server 24.04 LTS, amd64 (`uname -m` = `x86_64`) | |
+| Swap | none: no swap partition, no `/swap.img` (remove the installer's default swap file and its `/etc/fstab` line), no zram | gate: guest-observed `SwapTotal` 0 and no swap devices |
+| Software in the guest | `git`, `uv` (0.13.6 was used for the preparation evidence), CPython 3.12 | versions recorded |
+| Run user | an unprivileged user; no `sudo` for any qualification command | |
+| Competing load | no other VM running, WSL stopped (`wsl --shutdown`), Docker Desktop stopped, host set not to sleep or hibernate during the run | recorded before and after |
+
+Proposed creation commands, **for the owner to run when present** (elevated
+PowerShell after Hyper-V is enabled and the host has rebooted). They are
+listed so they can be reviewed; they have not been run:
+
+```powershell
+$vm  = 'et-e4-qual-01'
+$vhd = 'D:\Hyper-V\et-e4-qual-01\et-e4-qual-01.vhdx'   # any new path used by this VM only
+New-VM -Name $vm -Generation 2 -MemoryStartupBytes 4096MB -NewVHDPath $vhd -NewVHDSizeBytes 64GB -SwitchName 'Default Switch'
+Set-VMMemory    -VMName $vm -DynamicMemoryEnabled $false -StartupBytes 4096MB
+Set-VMProcessor -VMName $vm -Count 4
+Set-VMFirmware  -VMName $vm -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+Set-VM          -Name   $vm -AutomaticCheckpointsEnabled $false
+Add-VMDvdDrive  -VMName $vm -Path 'C:\ISO\ubuntu-24.04-live-server-amd64.iso'   # verify the ISO's published SHA256 first
+```
+
+### 3.2 Host-side evidence (owner-supplied; the harness cannot observe it)
+
+Collect it with the VM running, immediately before the run, and again
+immediately after. Read-only commands:
+
+```powershell
+$vm = 'et-e4-qual-01'
+Get-VM -Name $vm | Format-List Name, Id, Generation, Version, State, ProcessorCount, MemoryStartup, MemoryAssigned, DynamicMemoryEnabled, AutomaticCheckpointsEnabled, Path
+Get-VMMemory    -VMName $vm | Format-List DynamicMemoryEnabled, Startup, Minimum, Maximum
+Get-VMProcessor -VMName $vm | Format-List Count
+Get-VMFirmware  -VMName $vm | Format-List SecureBoot, SecureBootTemplate
+Get-VMHardDiskDrive -VMName $vm | ForEach-Object { Get-VHD -Path $_.Path } | Format-List Path, VhdType, Size, FileSize, ParentPath
+Get-VMNetworkAdapter -VMName $vm | Format-List SwitchName, Connected
+Get-VMSnapshot -VMName $vm | Format-Table Name, CreationTime, SnapshotType
+Get-VM | Format-Table Name, State, MemoryAssigned
+(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "ElementName='$vm' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'").BIOSGUID
+Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, BuildNumber
+Get-CimInstance Win32_Processor | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
+wsl --list --running
+```
+
+Pass criteria (each must hold before **and** after the run):
+
+- `Generation` 2; `MemoryStartup` = 4294967296; `DynamicMemoryEnabled` = `False`
+  (from both `Get-VM` and `Get-VMMemory`); `MemoryAssigned` = 4294967296 while running.
+- Exactly one VHDX, `ParentPath` empty, not attached to any other VM.
+- `AutomaticCheckpointsEnabled` = `False`; no checkpoint with a `CreationTime` inside the run window.
+- No other VM in state `Running`; `wsl --list --running` reports none.
+- `Id` (VM ID) and `BIOSGUID` recorded verbatim. The BIOSGUID is expected to
+  correspond to the guest's SMBIOS UUID (§3.3); record both verbatim and let
+  the reviewer confirm the correspondence. This is a cross-check for the
+  reviewer, not a harness gate.
+
+### 3.3 Guest-observed evidence (inside Linux)
+
+Collected as the run user, on the same boot as the run (`sudo` is used only to
+read the SMBIOS UUID, before the run):
+
+```bash
+uname -s -m; uname -r
+cat /etc/os-release
+systemd-detect-virt                                   # expected: microsoft
+cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name   # Microsoft Corporation / Virtual Machine
+sudo cat /sys/class/dmi/id/product_uuid               # compare with the host BIOSGUID
+nproc
+grep -E 'MemTotal|SwapTotal' /proc/meminfo
+cat /proc/swaps
+swapon --show
+zramctl || true
+systemctl list-units --type=swap --all --no-pager
+cat /etc/machine-id
+id -u                                                  # must not be 0
+git --version; uv --version; python3 --version
+```
+
+and, from the checkout prepared in §5, the probe the harness itself uses:
+
+```bash
+env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c \
+  'import sys, json; sys.path.insert(0, "scripts"); from capacity_execute import read_guest_facts; print(json.dumps(read_guest_facts(), indent=2))'
+```
+
+Pass criteria:
+
+- `system` = `Linux`; `machine` = `x86_64` (this value goes into `guest.machine`).
+- `supported` = `true`; `swap_total_bytes` = 0; `swap_devices` = `[]`;
+  `/proc/swaps` has only its header line; `swapon --show`, `zramctl` and the
+  swap-unit listing show nothing active.
+- `memory_total_bytes` within [3758096384, 4294967296]. If
+  `cgroup_memory_limit_bytes` is present, the smaller of the two must also be
+  within that range (`evaluate_guest` uses it).
+- `observed_identifier` equals `/etc/machine-id` (32 hex characters). This
+  value goes into `guest.identifier` verbatim.
+- `systemd-detect-virt` = `microsoft`.
+
+A guest reading of about 4 GiB does not show that memory is fixed rather than
+dynamic, or which VM it is. That is why §3.2 is required as well.
+
+## 4. Approvals required before the authorization request is signed
+
+1. Independent APPROVE of this package and of the candidate at `d3a7d01…`
+   (a reviewer who did not author the adapter/harness).
+2. Host evidence (§3.2) and guest evidence (§3.3) collected and reviewed.
+3. Manifest regenerated at `d3a7d01…` (§5 step 4) with `all_totals_match: true`,
+   diff against the `e72b29f8…` manifest limited to `/code/head` and
+   `/code/production/head`, and the independent manifest checker reporting
+   `0 failed` with `--expect-head d3a7d0161b7f942477110925ce937dfa81ce34e2
+   --expect-production-sha 240d3c0f8b4d04b9f1d667e73b16b15b445820ac`. The
+   checker (`independent_manifest_check.py`) is kept in the private review
+   workspace, not in this repository, so the reviewer records its sha256 next
+   to its output.
+4. Independent approval of that generated manifest and of the oracles at `d3a7d01…`.
+5. The owner signs the authorization document (draft:
+   [`e4-authorization-request-draft.md`](e4-authorization-request-draft.md)).
+
+## 5. Commands and expected outputs (inside the guest)
+
+Steps 1–4 are preparation and are permitted once the guest exists. Step 5
+runs only under a valid, separately signed authorization.
+
+**Step 1 — exact checkout (LF).**
+
+```bash
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4 && cd ~/et-e4
+git config --get core.autocrlf || true                 # expected: no output (or "false"/"input")
+git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
+test "$(git rev-parse HEAD)" = d3a7d0161b7f942477110925ce937dfa81ce34e2 && echo HEAD-OK
+git status --porcelain --untracked-files=all          # expected: empty
+sha256sum scripts/qualify_sec_capacity.py scripts/qualify_sec_recovery.py uv.lock pyproject.toml
+#   7844d94d3c024b4a0e2c56cad02ef6007bb8abfd9caecf14c3bdd926e0893183  scripts/qualify_sec_capacity.py
+#   5e1f071a0427011fca0285b014cc1fec1387b3dc0d74d9f4f9fbe189cef0da62  scripts/qualify_sec_recovery.py
+#   9bcf8f65921787494e5d5fc9dd7454595310acc92b22cacde4241c0336f8a889  uv.lock
+#   216a3144918caa28914c46cbc81f4a2cd09939e86d5743dbdbea281792731f65  pyproject.toml
+```
+
+**Step 2 — installation control, then a locked environment.** Run
+`--validate-only` before `uv sync`. The sync builds the package and leaves an
+ignored `src/equitytrace.egg-info`, and the control then refuses with
+`REFUSED: ignored additions or artifacts exist under src`, which is correct
+fail-closed behaviour (recorded in
+[`evidence/…/25-…`](evidence/windows-host-2026-12-18/25-vfe-validate-only-after-sync-refused.txt)).
+That directory does not affect the production pin.
+
+```bash
+mkdir -p ~/.cache/uv
+python3 scripts/verify_fresh_environment.py --validate-only \
+  --output "$HOME/et-fresh-env-$(date -u +%Y%m%dT%H%M%SZ)" \
+  --expected-sha d3a7d0161b7f942477110925ce937dfa81ce34e2 --cache "$HOME/.cache/uv"
+# expected: "preflight accepted; no environment created", exit 0, output not created
+uv lock --check --offline                              # expected: exit 0 ("Resolved 81 packages")
+uv sync --all-groups --no-editable --locked            # expected: exit 0
+```
+
+**Step 3 — normal-only checks (no capacity run, no termination).**
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --plan
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --self-check \
+  --output "$HOME/et-e4-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)"
+uv run --no-sync pytest tests/test_capacity_split.py tests/test_capacity_adapter.py tests/test_e4_authorization_package.py -q
+```
+
+Expected:
+
+- `--plan` output byte-identical to
+  [`evidence/…/20-e4-plan.txt`](evidence/windows-host-2026-12-18/20-e4-plan.txt)
+  (without the first and last lines): `"executed": false`,
+  `"capacity_execution": "NOT_AUTHORIZED"`, `"cases": 9`,
+  `"target_operations": 55`, `"setup_publications": 56`, gates
+  `1073741824` / `300.0` / `3600.0`, and the evidence identity in §2.
+- `--self-check`: `"status": "controls_passed"`, exit 0; `self-check.json` has
+  `pin_matches: true`, `head` = `d3a7d01…`, `dirty: false`,
+  `process_termination_executed: false`, and cases `mini-authentic`,
+  `mini-joint`, `mini-text` all `passed`.
+- All tests pass. On Windows, three worker/controller split tests fail by
+  design (see the evidence README); they must pass in the guest.
+
+**Step 4 — private evidence and generated manifest (offline).** The owner
+copies the review package and snapshot from the private archive into the
+guest, outside the checkout, e.g.
+`/srv/et-private/review-snapshot-20261029T053350Z-v1` and
+`/srv/et-private/snapshot-20261029T053350Z`. Do not substitute October 27
+data or newly fetched provider data.
+
+```bash
+R=/srv/et-private/review-snapshot-20261029T053350Z-v1; S=/srv/et-private/snapshot-20261029T053350Z
+(cd "$R" && sha256sum -c SHA256SUMS)                  # expected: 11 lines "OK"
+sha256sum "$S/FINAL-SHA256SUMS.json"                   # expected: 87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --verify-evidence --review "$R" --snapshot "$S"
+# expected: "verified": {"manifest_entries": 75, "responses": 24}, exit 0
+M="$HOME/et-e4-manifests-$(date -u +%Y%m%dT%H%M%SZ)"
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --generate-manifests --review "$R" --snapshot "$S" --output "$M"
+# expected: {"all_totals_match": true, ...}, exit 0
+sha256sum "$M/generated-manifest.json"                 # record; reviewed under §4 item 3
+```
+
+**Step 5 — authorized execution (owner only, only with a valid signed
+authorization).** As documented in
+`docs/verification/v1-e4-authorization-package.md` §3:
+
+```bash
+env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 \
+  .venv/bin/python scripts/qualify_sec_capacity.py \
+  --execute-authorized \
+  --review "$R" --snapshot "$S" \
+  --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
+  --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT>
+```
+
+## 6. Pass / fail criteria for the authorized run
+
+**PASS** only if all of the following hold, and an independent reviewer then
+accepts the evidence:
+
+- exit code 0 and printed summary `"status": "passed"`;
+- `matrix-result.json`: `status` `passed`; nine cases in frozen order, each
+  `status` `passed` and `failure` null; `stopped_after` null; `not_run` `[]`;
+  `retries` 0; `process_termination_executed` false; `guest_after` still meets
+  §3.3 (supported, zero swap, memory in range);
+- `execution.json`: `git.head` = `d3a7d01…`, `git.dirty` false;
+  `production.pin_matches` true; evidence identity as in §2 with
+  `verified` = 75 / 24; `guest` matches the authorization;
+  `identifier_verification` = `observed`; `gates` = 1073741824 / 300.0 / 3600.0;
+  `executor` = separate worker process per case; `network` blocked; `retries` 0;
+- `authorization.json` in the output is byte-identical to the signed file;
+- `(cd <output> && sha256sum -c SHA256SUMS)` reports every file `OK`;
+- host evidence (§3.2) taken after the run still meets every criterion, and
+  no checkpoint, pause, save or host sleep happened during the run.
+
+The gates themselves (worker peak RSS ≤ 1 GiB, each operation ≤ 300 s, each
+case ≤ 3600 s, oracle agreement) are enforced per case by the harness. A
+breach shows up as a case that did not pass.
+
+**FAIL**: any case not `passed`. The harness stops at the first such case,
+lists the rest in `not_run`, and exits 1. No retry is authorized. The output
+directory is preserved as it is.
+
+**NOT RUN**: exit 2 with `ExecutionRefused: …`. Nothing was created. Report
+the refusal text, change nothing in the checkout, and do not re-invoke without
+the owner's explicit confirmation. If any bound value has to change, a new
+authorization is required.
+
+## 7. Abort conditions
+
+Stop **before** invoking step 5 if any of these is true:
+
+- any §3.2 or §3.3 criterion fails, or the evidence is missing;
+- `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or the LF digests in step 1 differ;
+- `--verify-evidence`, `--generate-manifests`, the independent checker, or any
+  required review or approval is missing, failed, or bound to another commit;
+- the authorization is expired, not yet valid, has a window longer than 7 days,
+  names a different output directory, or the output directory already exists;
+- any `EQUITYTRACE_*`, `FILINGEDGE_*`, `PYTHONPATH`, `PYTHONHOME`,
+  `PYTHONSTARTUP` or `PYTHONINSPECT` variable is set;
+- another VM is running, WSL or Docker Desktop is running, or the host could
+  sleep or update and restart during the run;
+- anything at run time would need network access, a paid resource, or `sudo`.
+
+Abort **during** the run, and record the result as not qualifying, if the host
+sleeps, reboots or updates; the VM is paused, saved, checkpointed or its
+memory settings change; or the operator has to interrupt the process. Preserve
+the output directory unchanged, report to the owner, and do not retry under the
+same authorization.
+
+## 8. Evidence to preserve (outside the repository)
+
+The complete output directory (`authorization.json`, `execution.json`,
+per-case directories, `matrix-result.json`, `SHA256SUMS`); host evidence from
+before and after the run (§3.2); guest evidence (§3.3); the step 1–4 transcripts;
+the generated manifest with its sha256 and the independent checker output. The
+dedicated VM is removed only after qualification and its evidence have been
+accepted, with the owner present (#66). No unrelated VM or data is touched.

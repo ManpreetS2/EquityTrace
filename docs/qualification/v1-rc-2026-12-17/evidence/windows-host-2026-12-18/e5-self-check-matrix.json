@@ -1,0 +1,54 @@
+{
+  "status": "normal_controls_only",
+  "cases": [
+    {
+      "status": "passed",
+      "recovered": "new",
+      "classification": "normal_exit_control",
+      "phase_coverage": false,
+      "run_id": "3aa5951bf52b48178072bfd99d2096f4",
+      "termination_executed": false
+    },
+    {
+      "status": "passed",
+      "recovered": "new",
+      "classification": "normal_exit_control",
+      "phase_coverage": false,
+      "run_id": "3c066e7a5c4a45e09ecf4625c89cd6ff",
+      "termination_executed": false
+    },
+    {
+      "status": "passed",
+      "recovered": "new",
+      "classification": "normal_exit_control",
+      "phase_coverage": false,
+      "run_id": "28df794b83c641eb875bfcb176c40f31",
+      "termination_executed": false
+    },
+    {
+      "status": "passed",
+      "recovered": "new",
+      "classification": "normal_exit_control",
+      "phase_coverage": false,
+      "run_id": "58b7c50ab9be4c979e66019cdccc0a38",
+      "termination_executed": false
+    },
+    {
+      "status": "passed",
+      "recovered": "new",
+      "classification": "normal_exit_control",
+      "phase_coverage": false,
+      "run_id": "91b486f605a24d11b1d74c300f376376",
+      "termination_executed": false
+    },
+    {
+      "status": "passed",
+      "recovered": "new",
+      "classification": "normal_exit_control",
+      "phase_coverage": false,
+      "run_id": "31bec5958b4342bda547156a2b3203b9",
+      "termination_executed": false
+    }
+  ],
+  "termination_executed": false
+}
