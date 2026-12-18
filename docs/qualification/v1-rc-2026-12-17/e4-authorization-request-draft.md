@@ -36,7 +36,10 @@ below. Approving this request does not authorize E5.
 4. `--verify-evidence` passed in the guest (75 manifest entries, 24 responses).
 5. The candidate commit is unchanged. Any new commit that the run would check
    out voids this request.
-6. The manual conditions in `e4-package.md` §4.1 are accepted as procedural
+6. Every pending artifact in `e4-package.md` §4.2 has been obtained and
+   independently verified. Review or approval of the package alone does not
+   satisfy this condition.
+7. The manual conditions in `e4-package.md` §4.1 are accepted as procedural
    controls, with their checklist steps assigned: M1 owner authentication and
    recorded decision with the authorization file's sha256, M2 **observed**
    guest identity (`owner_attested` is not acceptable), M3 unprivileged
@@ -102,7 +105,7 @@ host is AMD64). Otherwise the request is void and must be redrafted.
 
 ## Owner decision (to be completed by the owner only)
 
-- [ ] Independent review conditions 1–5 above are met (reviewer and links recorded).
+- [ ] Conditions 1–7 above are met (reviewer and links recorded).
 - [ ] I approve E4 for candidate commit `d3a7d0161b7f942477110925ce937dfa81ce34e2` and will write and sign the document above outside the repository.
 
 The owner records the decision personally on issue #59, including the sha256

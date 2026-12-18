@@ -92,7 +92,7 @@ The statement above is byte-identical to `AUTHORIZATION_STATEMENT` in
 
 ## Owner decision (to be completed by the owner only)
 
-- [ ] Independent review conditions 1–4 above are met (reviewer and links recorded).
+- [ ] Conditions 1–5 above are met (reviewer and links recorded).
 - [ ] I approve E5 for harness `5e1f071a0427011fca0285b014cc1fec1387b3dc0d74d9f4f9fbe189cef0da62` at commit `d3a7d0161b7f942477110925ce937dfa81ce34e2`, limited to the harness's own synthetic worker processes inside the isolated guest, and will write and sign the document above outside the repository.
 
 The owner records the decision personally on issue #60, including the sha256

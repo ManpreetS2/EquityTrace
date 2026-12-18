@@ -9,6 +9,12 @@ independent approval of the generated manifest at this commit (§4), and a
 separate owner-signed `equitytrace-capacity-authorization-v1` document (see
 [`e4-authorization-request-draft.md`](e4-authorization-request-draft.md)).
 
+**Pending artifacts are not accepted by reviewing this package.** The
+artifacts listed in §4.2 do not exist yet or were not available to re-hash
+here. A review or approval of this package is not their acceptance. The stop
+conditions in §4, §6 and §7 stay in force until each of them has been obtained
+and independently verified.
+
 Governing documents at the candidate (unchanged by this package):
 `docs/releases/v1.0-completion-spec.md`,
 `docs/verification/v1-e4-authorization-package.md`,
@@ -338,6 +344,23 @@ separate review and refreshed exact-SHA evidence. Examples are checking
 the effective user or VM identity in the preflight, authenticating the
 document, or keeping a persistent single-use ledger. None is proposed here.
 
+### 4.2 Pending artifacts (not accepted by this package review)
+
+None of the following is accepted by a review of this package. Each must be
+obtained and independently verified before the E4 authorization decision.
+Until then, the stop conditions in §4, §6 and §7 apply unchanged.
+
+| Artifact | State at this package head | What is needed |
+|---|---|---|
+| Full private review package (11 files) | Only the 11 **published** digests match `scripts/capacity_evidence.py`. Three files (`REVIEW.md`, `capacity-matrix.json`, `manifest.json`) were re-hashed on the preparation host; the other eight were not available | all 11 files present in the guest, `sha256sum -c SHA256SUMS` OK, then `--verify-evidence` (§5 step 4) |
+| Snapshot `snapshot-20261029T053350Z` | Not available here. Its `FINAL-SHA256SUMS.json` digest, 75 entries and 24 responses come from earlier reports, not from a re-hash in this preparation | `--verify-evidence` in the guest reporting 75 / 24 against the pinned manifest digest |
+| Historical generated manifest at `e72b29f8…` (`add291cb…`) | Digest as reported on #61; the file was not available to re-hash | the reviewer obtains and re-hashes it before using it as the comparison base |
+| Generated manifest at `d3a7d01…` | Not produced | §5 step 4; diff limited to `/code/head` and `/code/production/head` |
+| Independent manifest checker output and its sha256 | Not produced | §4 item 3 |
+| Independent acceptance of the manifests and oracles at `d3a7d01…` | Not given | §4 item 4 |
+| Hyper-V host evidence | The VM does not exist; Hyper-V is not installed | §3.2, collected with the owner present |
+| Guest-observed evidence | The guest does not exist | §3.3 |
+
 ## 5. Commands and expected outputs (inside the guest)
 
 Steps 1–4 are preparation and are permitted once the guest exists. Step 5
@@ -497,6 +520,8 @@ authorization is required.
 
 Stop **before** invoking step 5 if any of these is true:
 
+- any artifact in §4.2 is still missing or has not been independently
+  verified (approval of this package does not count as verification);
 - any manual condition M1–M5 (§4.1) has not been checked and recorded, or
   `read_guest_facts()` does not report an `observed_identifier` equal to
   `/etc/machine-id` and to `guest.identifier`;

@@ -156,6 +156,15 @@ no effect on any gate.
 An E4 authorization can never authorize E5, and the reverse also holds: the
 two use different schemas and statements.
 
+## Pending E4 artifacts
+
+A review of these packages does not accept the E4 artifacts that are still
+pending: the full private review package and snapshot bytes (75 entries, 24
+responses), the historical and exact-candidate generated manifests, the
+independent manifest/oracle acceptance, and the Hyper-V host and guest
+evidence. See `e4-package.md` §4.2. The E4 stop conditions stay in force until
+each has been obtained and independently verified.
+
 ## Manual conditions
 
 The authorization validators compare the document's fields with the live
