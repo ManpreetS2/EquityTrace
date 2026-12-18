@@ -22,13 +22,99 @@ difference is a review finding.
 |---|---|---|
 | `harness_head` | `d3a7d0161b7f942477110925ce937dfa81ce34e2` | `capacity_execute.validate_authorization` requires it to equal `git rev-parse HEAD` on a clean tree (`git status --porcelain --untracked-files=all` empty) |
 | `production_sha` | `240d3c0f8b4d04b9f1d667e73b16b15b445820ac` | must equal `capacity_code_pin.PRODUCTION_SHA` |
-| `src_tree` | `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876` | must equal `PINNED_TREES["src/equitytrace"]`; `require_pin` also checks `uv.lock` `436ef02a…` and `pyproject.toml` `41beabe6…` live and refuses untracked importable files under the pinned paths |
+| `src_tree` | `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876` | must equal `PINNED_TREES["src/equitytrace"]`; `require_pin` also checks `uv.lock` `436ef02a…` and `pyproject.toml` `41beabe6…` live and refuses untracked importable files under the pinned paths, but deliberately exempts ignored `__pycache__/*.pyc` (see §1.1) |
 | `uv.lock` sha256 | `9bcf8f65921787494e5d5fc9dd7454595310acc92b22cacde4241c0336f8a889` | `uv lock --check --offline`, plus the pinned blob id |
 | `scripts/qualify_sec_capacity.py` sha256 | `7844d94d3c024b4a0e2c56cad02ef6007bb8abfd9caecf14c3bdd926e0893183` | informational; covered by `harness_head` |
 | Python | CPython 3.12 (`.python-version`); 3.12.14 was used for the Windows preparation evidence | recorded in `execution.json` via the guest facts |
 
 The E4 template has no `harness_sha256` field; the harness is bound by
 `harness_head` together with the clean-tree check.
+
+### 1.1 Bytecode and runtime identity
+
+A clean tree and matching pins do not by themselves prove that every imported
+module was compiled from the pinned source bytes:
+
+- `.gitignore` ignores `__pycache__/` and `*.py[cod]`, so `git status` does not
+  show them, and `capacity_code_pin.untracked_production_files` deliberately
+  exempts `__pycache__/*.pyc|.pyo` (`scripts/capacity_code_pin.py:45-67`).
+- `PYTHONDONTWRITEBYTECODE=1` stops writes, not reads. Python loads an
+  existing cached `.pyc` whose recorded source metadata matches.
+- Ordinary commands create caches. On the preparation host they were created
+  in the clone by test-collection runs made without `PYTHONDONTWRITEBYTECODE`,
+  and by helper scripts run with `python -I`, which ignores that variable (see
+  the evidence README).
+
+**Control: required for every Python invocation in this package**, including
+probes, the installation control and regression tests. Define the two
+functions below once per shell. Call `fresh_pycache` immediately before each
+command, and `check_no_bytecode` before and after each qualification
+invocation.
+
+```bash
+fresh_pycache() {           # new private prefix that does not exist yet, plus no writes
+  ET_PYC_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/et-pyc.XXXXXXXX")" || return 1   # created mode 0700
+  export PYTHONPYCACHEPREFIX="$ET_PYC_PARENT/prefix"
+  export PYTHONDONTWRITEBYTECODE=1
+  unset UV_COMPILE_BYTECODE
+  test ! -e "$PYTHONPYCACHEPREFIX" && echo "PYTHONPYCACHEPREFIX=$PYTHONPYCACHEPREFIX (absent)"
+}
+check_no_bytecode() {       # run from the checkout root; lists offenders and fails if any exist
+  found="$(find src scripts tests .venv \( -type d -name __pycache__ -o -type f -name '*.py[co]' \) -print 2>/dev/null)"
+  if [ -n "$found" ]; then printf 'BYTECODE PRESENT:\n%s\n' "$found"; return 1; fi
+  echo "NO-BYTECODE under src scripts tests .venv"
+}
+```
+
+`PYTHONPYCACHEPREFIX` is not on the forbidden-environment list of either
+preflight, so setting it does not cause a refusal. Commands that start with
+`env -i` must pass it through explicitly, as §3.3 and §5 do.
+
+**What this covers.** With `PYTHONPYCACHEPREFIX` set, CPython looks for and
+writes cached bytecode only under that prefix, never in `__pycache__` beside
+the sources. The prefix does not exist and nothing may be written, so every
+non-frozen module the process imports (checkout code, installed
+dependencies, standard library) is compiled from its source file in memory.
+This applies to the E4 controller (`--plan`, `--self-check`,
+`--verify-evidence`, `--generate-manifests` and the controller of
+`--execute-authorized`), to the guest-facts probe, to
+`verify_fresh_environment.py` and to pytest.
+
+**What it does not cover, and how the gap is handled:**
+
+1. **The capacity worker.** It is started as `python -I -B worker`
+   (`scripts/capacity_split.py:126-134`). `-I` makes Python ignore every
+   `PYTHON*` environment variable, `PYTHONPYCACHEPREFIX` included, and `-B`
+   only stops writes. The worker therefore reads any existing `__pycache__`
+   beside the sources it imports. For the checkout and `.venv`, this is closed
+   procedurally: `check_no_bytecode` must pass immediately before step 5, and
+   nothing writes bytecode during the run (the controller runs with
+   `PYTHONDONTWRITEBYTECODE=1`, the worker with `-B`). `check_no_bytecode`
+   must pass again after the run.
+2. **The interpreter's own standard library.** It ships precompiled, lives
+   outside `.venv`, and the worker reads those caches. It is trusted as part
+   of the interpreter distribution. Record `readlink -f .venv/bin/python`,
+   `sha256sum "$(readlink -f .venv/bin/python)"` and `.venv/bin/python -VV`
+   with the run evidence. Frozen modules compiled into the interpreter binary
+   are covered by the same record.
+3. **Installed dependencies.** `uv sync --locked` checks the lockfile hashes
+   when it installs into `.venv`. The installed files are not re-hashed at run
+   time. Use a `.venv` created fresh for this checkout and used only by the
+   commands in §5. `uv` does not compile bytecode unless asked
+   (`UV_COMPILE_BYTECODE` is unset above), so after a fresh sync
+   `check_no_bytecode` is expected to pass for `.venv` too. If it does not,
+   stop and report; do not delete files by hand.
+
+Closing gap 1 or 2 technically, for example by giving the worker an explicit
+`-X pycache_prefix=…`, would be a candidate code change. It would need its own
+review and refreshed exact-SHA evidence, and it is not proposed here.
+
+**Ordering.** The qualification checkout (`~/et-e4`) is used only for §5
+steps 1–5. Regression tests run in a separate clone (`~/et-e4-regress`) with
+its own `.venv`, so no command outside the qualification sequence runs in the
+qualification checkout. The Windows preparation evidence was produced with
+`PYTHONDONTWRITEBYTECODE=1` but without this control. It is preparation
+evidence only.
 
 ## 2. Oracles and corpus manifests
 
@@ -187,10 +273,12 @@ id -u                                                  # must not be 0
 git --version; uv --version; python3 --version
 ```
 
-and, from the checkout prepared in §5, the probe the harness itself uses:
+and, from the qualification checkout after §5 step 2, the probe the harness
+itself uses (with the §1.1 control):
 
 ```bash
-env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c \
+fresh_pycache
+env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX="$PYTHONPYCACHEPREFIX" .venv/bin/python -c \
   'import sys, json; sys.path.insert(0, "scripts"); from capacity_execute import read_guest_facts; print(json.dumps(read_guest_facts(), indent=2))'
 ```
 
@@ -256,22 +344,38 @@ fail-closed behaviour (recorded in
 That directory does not affect the production pin.
 
 ```bash
+# define fresh_pycache and check_no_bytecode from §1.1 in this shell first
+check_no_bytecode                                      # expected: NO-BYTECODE (fresh clone)
 mkdir -p ~/.cache/uv
+fresh_pycache
 python3 scripts/verify_fresh_environment.py --validate-only \
   --output "$HOME/et-fresh-env-$(date -u +%Y%m%dT%H%M%SZ)" \
   --expected-sha d3a7d0161b7f942477110925ce937dfa81ce34e2 --cache "$HOME/.cache/uv"
 # expected: "preflight accepted; no environment created", exit 0, output not created
-uv lock --check --offline                              # expected: exit 0 ("Resolved 81 packages")
-uv sync --all-groups --no-editable --locked            # expected: exit 0
+fresh_pycache; uv lock --check --offline               # expected: exit 0 ("Resolved 81 packages")
+fresh_pycache; uv sync --all-groups --no-editable --locked   # expected: exit 0
+check_no_bytecode                                      # expected: NO-BYTECODE (including .venv)
+readlink -f .venv/bin/python; sha256sum "$(readlink -f .venv/bin/python)"; .venv/bin/python -VV   # record
 ```
 
 **Step 3 — normal-only checks (no capacity run, no termination).**
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --plan
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --self-check \
+fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --plan
+fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --self-check \
   --output "$HOME/et-e4-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)"
-uv run --no-sync pytest tests/test_capacity_split.py tests/test_capacity_adapter.py tests/test_e4_authorization_package.py -q
+check_no_bytecode                                      # expected: NO-BYTECODE
+```
+
+Regression tests, in a **separate** clone so that nothing outside the
+qualification sequence runs in `~/et-e4`:
+
+```bash
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4-regress && cd ~/et-e4-regress
+git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
+fresh_pycache; uv sync --all-groups --no-editable --locked
+fresh_pycache; uv run --no-sync pytest -p no:cacheprovider tests/test_capacity_split.py tests/test_capacity_adapter.py tests/test_e4_authorization_package.py
+cd ~/et-e4
 ```
 
 Expected:
@@ -300,12 +404,13 @@ data or newly fetched provider data.
 R=/srv/et-private/review-snapshot-20261029T053350Z-v1; S=/srv/et-private/snapshot-20261029T053350Z
 (cd "$R" && sha256sum -c SHA256SUMS)                  # expected: 11 lines "OK"
 sha256sum "$S/FINAL-SHA256SUMS.json"                   # expected: 87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --verify-evidence --review "$R" --snapshot "$S"
+fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --verify-evidence --review "$R" --snapshot "$S"
 # expected: "verified": {"manifest_entries": 75, "responses": 24}, exit 0
 M="$HOME/et-e4-manifests-$(date -u +%Y%m%dT%H%M%SZ)"
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_capacity.py --generate-manifests --review "$R" --snapshot "$S" --output "$M"
+fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --generate-manifests --review "$R" --snapshot "$S" --output "$M"
 # expected: {"all_totals_match": true, ...}, exit 0
 sha256sum "$M/generated-manifest.json"                 # record; reviewed under §4 item 3
+check_no_bytecode                                      # expected: NO-BYTECODE
 ```
 
 **Step 5 — authorized execution (owner only, only with a valid signed
@@ -313,12 +418,17 @@ authorization).** As documented in
 `docs/verification/v1-e4-authorization-package.md` §3:
 
 ```bash
-env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 \
+check_no_bytecode                                      # must print NO-BYTECODE, otherwise abort
+fresh_pycache
+env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX="$PYTHONPYCACHEPREFIX" \
   .venv/bin/python scripts/qualify_sec_capacity.py \
   --execute-authorized \
   --review "$R" --snapshot "$S" \
   --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
   --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT>
+echo "exit=$?"
+check_no_bytecode                                      # must still print NO-BYTECODE
+test ! -e "$PYTHONPYCACHEPREFIX" && echo "prefix still absent"   # expected: nothing was written
 ```
 
 ## 6. Pass / fail criteria for the authorized run
@@ -338,6 +448,9 @@ accepts the evidence:
   `executor` = separate worker process per case; `network` blocked; `retries` 0;
 - `authorization.json` in the output is byte-identical to the signed file;
 - `(cd <output> && sha256sum -c SHA256SUMS)` reports every file `OK`;
+- `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
+  run, the run's `PYTHONPYCACHEPREFIX` was absent before and is still absent
+  afterwards, and the interpreter identity (§1.1 gap 2) is recorded;
 - host evidence (§3.2) taken after the run still meets every criterion, and
   no checkpoint, pause, save or host sleep happened during the run.
 
@@ -360,6 +473,9 @@ Stop **before** invoking step 5 if any of these is true:
 
 - any §3.2 or §3.3 criterion fails, or the evidence is missing;
 - `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or the LF digests in step 1 differ;
+- `check_no_bytecode` reports any `__pycache__` or `.pyc` under `src`,
+  `scripts`, `tests` or `.venv`, or the qualification checkout was used for
+  any command outside §5;
 - `--verify-evidence`, `--generate-manifests`, the independent checker, or any
   required review or approval is missing, failed, or bound to another commit;
 - the authorization is expired, not yet valid, has a window longer than 7 days,

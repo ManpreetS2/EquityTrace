@@ -43,7 +43,15 @@ the Git blobs (LF), and every other check ran on the LF checkout.
 | `35-e4-authorization-unit-tests.txt` | `test_capacity_split.py::test_validate_authorization_and_evaluate_guest_matrix`, `::test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums` (stub executor and injected guest probe) | 2 passed |
 | `36-capacity-split-tests-windows.txt` | `tests/test_capacity_split.py` | 9 passed, 3 failed. Known Windows-only failures (#66, #69): the venv launcher starts the interpreter as a child, so the worker's reported pid differs and the identity check fails closed by design |
 | `37-partial-review-package-digests.txt` | digests of the partial review archive on this host compared with `scripts/capacity_evidence.py` | 3 of 11 files present, all match; `SHA256SUMS` lists exactly the 11 pinned entries; matrix case ids equal `FROZEN_CASE_IDS` (9 / 55 / 56) |
+| `38-bytecode-caches-in-preparation-clone.txt` | listing of `__pycache__`/`.pyc` in the preparation clone after the checks above (added after review) | 32 entries under `src`/`scripts`/`tests` and 627 under `.venv`. The earliest surviving modification time is 21:54:14Z, after the self-checks finished (21:48:56Z and 21:49:30Z). The caches came from test-collection runs made without `PYTHONDONTWRITEBYTECODE` and from helper scripts run with `python -I`, which ignores it |
 | `SHA256SUMS` | sha256 of every file above | `sha256sum -c SHA256SUMS` |
+
+**Bytecode caveat.** These checks used `PYTHONDONTWRITEBYTECODE=1` but not a
+private `PYTHONPYCACHEPREFIX`. A modification time shows only the last write,
+so `38-…` does not prove that no cache existed while earlier checks ran. That
+is acceptable for preparation evidence, which this is. The qualifying runs
+must follow the bytecode control in `e4-package.md` §1.1 and `e5-package.md`
+§1.1.
 
 ## Checks that only the Linux guest can perform
 

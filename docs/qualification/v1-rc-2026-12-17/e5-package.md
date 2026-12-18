@@ -36,6 +36,42 @@ preflight would refuse it
 E5 runs from a Linux checkout, and step 1 below makes the LF digest a checked
 precondition.
 
+### 1.1 Bytecode and runtime identity
+
+The harness digest, the clean tree and the recorded `source_sha256` do not by
+themselves prove that the imported code came from those source bytes. Ignored
+`__pycache__/*.pyc` files are invisible to `git status`, and the production pin
+deliberately exempts them (`scripts/capacity_code_pin.py:45-67`).
+`PYTHONDONTWRITEBYTECODE=1` stops writes, not reads, and ordinary commands
+(test collection, `python -I` helpers) create caches.
+
+**Control: required for every Python invocation in this package**, including
+the regression tests. Use the `fresh_pycache` and `check_no_bytecode`
+functions defined in [`e4-package.md`](e4-package.md) §1.1: a new private
+`PYTHONPYCACHEPREFIX` that does not exist yet, together with
+`PYTHONDONTWRITEBYTECODE=1`, immediately before each command, and an absence
+check for `__pycache__`/`.pyc` under `src`, `scripts`, `tests` and `.venv`
+before and after each qualification invocation. `PYTHONPYCACHEPREFIX` is not
+on the preflight's forbidden-environment list.
+
+**Coverage.** The E5 harness starts every child (`--worker`, `--verify`,
+`--minimal-open`, `--retry`) as `[sys.executable, SCRIPT, …]` without `-I`
+and with the inherited environment (`scripts/qualify_sec_recovery.py:350-356`).
+The prefix therefore applies to the harness and all its children. Every
+non-frozen module they import (checkout code, installed dependencies,
+standard library) is compiled from source in memory, and nothing is written.
+
+**Limitations.** Frozen modules compiled into the interpreter binary are
+covered only by the interpreter identity: record `readlink -f .venv/bin/python`,
+its sha256 and `.venv/bin/python -VV`. Installed dependencies, including
+DuckDB's native extension, were hash-checked by `uv sync --locked` at install
+time and are not re-hashed at run time, so use a `.venv` created fresh for
+this checkout. Stronger technical enforcement would be a candidate code change
+needing separate review and refreshed exact-SHA evidence.
+
+**Ordering.** The qualification checkout (`~/et-e5`) is used only for §5
+steps 1, 2 and 4. Regression tests (step 3) run in a separate clone.
+
 ## 2. Frozen cases
 
 Three phases × two open sequences, in this exact order
@@ -126,16 +162,22 @@ test "$(git rev-parse HEAD)" = d3a7d0161b7f942477110925ce937dfa81ce34e2 && echo 
 git status --porcelain --untracked-files=all          # expected: empty
 sha256sum scripts/qualify_sec_recovery.py              # expected: 5e1f071a0427011fca0285b014cc1fec1387b3dc0d74d9f4f9fbe189cef0da62
 id -u                                                  # expected: not 0
-uv lock --check --offline && uv sync --all-groups --no-editable --locked
+# define fresh_pycache and check_no_bytecode (e4-package.md §1.1) in this shell
+check_no_bytecode                                      # expected: NO-BYTECODE (fresh clone)
+fresh_pycache; uv lock --check --offline
+fresh_pycache; uv sync --all-groups --no-editable --locked
+check_no_bytecode                                      # expected: NO-BYTECODE (including .venv)
+readlink -f .venv/bin/python; sha256sum "$(readlink -f .venv/bin/python)"; .venv/bin/python -VV   # record
 env | grep -E '^(EQUITYTRACE_|FILINGEDGE_|PYTHONPATH=|PYTHONHOME=|PYTHONSTARTUP=|PYTHONINSPECT=)' || echo ENV-OK
 ```
 
 **Step 2 — plan and normal-only self-check.**
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py --plan
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py --self-check \
+fresh_pycache; .venv/bin/python scripts/qualify_sec_recovery.py --plan
+fresh_pycache; .venv/bin/python scripts/qualify_sec_recovery.py --self-check \
   --output "$HOME/et-e5-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)"
+check_no_bytecode                                      # expected: NO-BYTECODE
 ```
 
 Expected:
@@ -156,14 +198,19 @@ Expected:
   [`e5-self-check-matrix.json`](evidence/windows-host-2026-12-18/e5-self-check-matrix.json),
   [`e5-self-check-environment.json`](evidence/windows-host-2026-12-18/e5-self-check-environment.json).
 
-**Step 3 — offline regression in the guest.**
+**Step 3 — offline regression in the guest, in a separate clone.**
 
 ```bash
-uv run --no-sync pytest tests/test_sec_recovery_harness.py tests/test_sec_recovery_auth.py -q
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e5-regress && cd ~/et-e5-regress
+git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
+fresh_pycache; uv sync --all-groups --no-editable --locked
+fresh_pycache; uv run --no-sync pytest -p no:cacheprovider tests/test_sec_recovery_harness.py tests/test_sec_recovery_auth.py
 # expected: 86 passed
+cd ~/et-e5
 ```
 
-Optionally, the owner may run R4 here.
+Optionally, the owner may run R4 here, in the regression clone and after
+`fresh_pycache`, never in the qualification checkout.
 
 **Step 4 — authorized crash execution (owner only, only with a valid signed
 authorization).** As documented in
@@ -171,11 +218,15 @@ authorization).** As documented in
 record the process baseline: `ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-before.txt`.
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/qualify_sec_recovery.py \
+check_no_bytecode                                      # must print NO-BYTECODE, otherwise abort
+fresh_pycache
+.venv/bin/python scripts/qualify_sec_recovery.py \
   --execute-authorized \
   --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
   --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT_AND_OUTPUT>
 echo "exit=$?"
+check_no_bytecode                                      # must still print NO-BYTECODE
+test ! -e "$PYTHONPYCACHEPREFIX" && echo "prefix still absent"
 ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-after.txt
 ```
 
@@ -197,6 +248,9 @@ accepts the evidence:
   true, `authorization.document_sha256` = `sha256sum` of the signed file,
   `authorization.production.pin_matches` true;
 - `authorization.json` in the output equals the signed document;
+- `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
+  run, the run's `PYTHONPYCACHEPREFIX` is still absent, and the interpreter
+  identity is recorded;
 - `e5-ps-before.txt` and `e5-ps-after.txt` show no process ended other than
   the harness's own short-lived children.
 
@@ -219,6 +273,8 @@ Stop **before** step 4 if any of these is true:
 
 - the run would happen outside the dedicated disposable guest, as root, or with `sudo`;
 - `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or `sha256sum scripts/qualify_sec_recovery.py` ≠ `5e1f071a…`;
+- `check_no_bytecode` reports any `__pycache__` or `.pyc`, or the
+  qualification checkout was used for any command outside §5 steps 1, 2 and 4;
 - step 2 or 3 deviates from the expected output;
 - independent review of the six cases at this exact harness, or the owner's lane-order decision, is missing;
 - the authorization is expired, not yet valid, longer than 7 days, names

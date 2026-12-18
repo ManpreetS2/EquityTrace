@@ -1,9 +1,9 @@
 f61c5dd850fb37570b47dd7795c12cfd603955aa629ef951522f5f0846edbbf0  README.md
 5c82e12897742ca7f887ad2163b5c0d0c4db415280b7555c0619338d460f829b  candidate-identity.json
 224cb72c51a13af82bfe85c2869c029a52827d1b79de320b5d0861dbb61ff097  e4-authorization-request-draft.md
-cabc9c33323daabf9c01c8e325754ada5a084950afbff42ea2c38c1eb7d76367  e4-package.md
+5eaebb3a5c3a6a649233974b5a94aae90d2fad57954c24fa3684a98f4070ba65  e4-package.md
 c4d461ca68c441cf9bc0a2f4fee491beb081f4a46d90b4b336d2e0e77d178b74  e5-authorization-request-draft.md
-0b7c18b22e5a7ac3709c84eeed2e8b8604f46d27002b462cfaed2d9f56fe1e43  e5-package.md
+63729070c4007a5699beb0fc043d7a2334d552ab8916774621e3d0435c774a0c  e5-package.md
 ab37f2ea9591afba37787fa465a712a79dbdff065330778a597cf58d91bccaa8  evidence/windows-host-2026-12-18/01-uv-lock-check.txt
 b4e8fca6b656097f53030c067e3da24242ed16c16602ad159f9e5bd0f1025ef6  evidence/windows-host-2026-12-18/02-uv-sync.txt
 b7fb535c7378e14e480117a42ffef8a9c9ea0b174bd7289805b1693aa51ae863  evidence/windows-host-2026-12-18/10-e5-plan-autocrlf-true-checkout.txt
@@ -25,8 +25,9 @@ c41c959fad396679ec12574fa1b4e3860a55f8c23f155269ed123af02b83b977  evidence/windo
 d5d4e7dec59cc964f685753727f8d0c8074473ec2975ff37fc41f504d7b32380  evidence/windows-host-2026-12-18/35-e4-authorization-unit-tests.txt
 004494ffc4be488574c5eb9dbd995e6098f6e6b7ec6b6cff21bdf7e42def1ab1  evidence/windows-host-2026-12-18/36-capacity-split-tests-windows.txt
 6aa9aef1fbe365b5b2839273d377b1c9645335cc4c45b5835d3c35d60a03538a  evidence/windows-host-2026-12-18/37-partial-review-package-digests.txt
-ddca8d624755a89c23b298356351564cf35ccc9a78f9af80936fbdf544ecd5b4  evidence/windows-host-2026-12-18/README.md
-eb90a0bf4a4b3aa6034eee059c789c5749d4f4312cbb77dd13b7d33ac8eaa615  evidence/windows-host-2026-12-18/SHA256SUMS
+bd8891840a3915b1e7e853b919398d2d0b20e8a1f968219c8934cc511e7a50b4  evidence/windows-host-2026-12-18/38-bytecode-caches-in-preparation-clone.txt
+eb179524b0a839020ff5bc2a505c7b9832bbc24004e574e51b9a5389586b41e4  evidence/windows-host-2026-12-18/README.md
+fbada9e30465ccebc7cd1771705e1c840aa8653872a0e72a683d2d4716cdda34  evidence/windows-host-2026-12-18/SHA256SUMS
 0a3234b33ccd8d2efb39ca6e3f0240b421c06831f9bfb3aae95d34e2cadcca49  evidence/windows-host-2026-12-18/e4-self-check.json
 27635a4e215827b8161fae911264321a858de4d62774bdc7030279f7d321e35a  evidence/windows-host-2026-12-18/e5-self-check-environment.json
 50aa20a1e88673f6da0d7e2ae23fea990130215d72a4736e2433a8ade16053d5  evidence/windows-host-2026-12-18/e5-self-check-matrix.json
