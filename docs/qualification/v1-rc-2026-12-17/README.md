@@ -155,3 +155,16 @@ no effect on any gate.
 
 An E4 authorization can never authorize E5, and the reverse also holds: the
 two use different schemas and statements.
+
+## Manual conditions
+
+The authorization validators compare the document's fields with the live
+checkout, evidence, environment and (for E4) guest facts. They do not
+authenticate the document's author, verify any signature, check the effective
+user or VM identity (E5), check lane order, enforce isolation, or prevent a
+second run after an output directory has been removed. Those conditions are
+procedural, and each has an owner or operator checklist step: `e4-package.md`
+§4.1 and `e5-package.md` §4.1. E4 additionally requires an **observed** guest
+identifier; `owner_attested` is not acceptable. Stronger technical enforcement
+would need a separately reviewed candidate change and refreshed exact-SHA
+evidence.

@@ -105,7 +105,9 @@ directory at `d3a7d01…`, as the same unprivileged user (`id -u` ≠ 0), with n
 `sudo`. E5 does not need the 4-GiB limit, but running inside that guest keeps
 every process the harness touches inside a disposable VM. The run starts only
 after the E4 evidence has been preserved outside the guest, or after an
-explicit owner lane-order decision.
+explicit owner lane-order decision. **These are manual conditions** (§4.1 M2,
+M3 and M4). The preflight does not check VM identity, the effective user or
+lane order, and the validator does not enforce isolation.
 
 **Bounded by the code at `d3a7d01…`** (confirmed by reading the code and by
 searching `scripts/` and `src/` for `os.kill`, `signal.`, `psutil`, `killpg`,
@@ -126,8 +128,9 @@ searching `scripts/` and `src/` for `os.kill`, `signal.`, `psutil`, `killpg`,
   `checked_wait` only waits).
 - The E4 path terminates nothing (`capacity_split` leaves a non-replying
   worker running and reports it).
-- Running as an unprivileged user adds a kernel-enforced bound: the run cannot
-  signal processes owned by other users or by root.
+- If the unprivileged-user condition (§4.1 M3) is met, the kernel adds a
+  further bound: the run cannot signal processes owned by other users or by
+  root. That condition is verified manually, not by the harness.
 
 **Verifiable after the run:** for each case, `termination.json` `pid` equals
 the `pid` written by the worker itself in `ready.json`, `method` is
@@ -146,6 +149,31 @@ reviewer checks the files again independently.
 | R3 | full authorization regression suite (placeholders, window, schema, statement, case order, output binding, environment, dirty tree, pin) | anyone | **passed**: `test_sec_recovery_auth.py` 66 tests, `test_sec_recovery_harness.py` 20, `test_e4_authorization_package.py` 2; 88 passed ([`34`](evidence/windows-host-2026-12-18/34-targeted-tests.txt)) |
 | R4 | direct no-token smoke check: `--execute-authorized --output /tmp/e5-refuse-$$` must exit 2 and must not create the directory | **owner only, optional**, inside the guest | not run (not permitted to anyone else) |
 | R5 | live preflight at invocation: every condition in the table of `docs/verification/v1-e5-authorization-package.md` §2 | part of the owner's invocation itself | — |
+
+### 4.1 Manual conditions (not enforced by the validator)
+
+**Terminology.** "Signed" means that the owner personally wrote the
+authorization file and recorded the decision. The file has no cryptographic
+signature. `recovery_authorization.preflight` checks the document's fields
+against the live checkout, harness and environment
+(`scripts/recovery_authorization.py:106-159, 182-247`). It does **not**
+authenticate who wrote it, verify any signature, check VM identity or the
+effective user, check lane order, or enforce isolation. Each condition below
+has an explicit checklist step, and the run must not start until every step
+is done and recorded.
+
+| # | Condition | What the code does and does not check | Checklist step (who, when) | Record |
+|---|---|---|---|---|
+| M1 | Owner authentication and decision | `authorized_by` only has to be non-empty and not a placeholder (`:142-143`) | **Owner**, before the run: personally records the E5 decision on #60, naming the commit, the harness sha256 and the sha256 of the authorization file. **Operator**, immediately before step 4: `sha256sum <authorization>` must equal the recorded value; otherwise abort | decision link and sha256; after the run, `environment.json` `authorization.document_sha256` equals it |
+| M2 | Guest identity | not checked | **Operator**, immediately before step 4: `systemd-detect-virt` = `microsoft`; `cat /etc/machine-id` and `sudo cat /sys/class/dmi/id/product_uuid` (read before the run, outside the qualification command) equal the values recorded for the dedicated VM in the E4 evidence. **Owner**, on the host: `Get-VM` shows that VM ID running | transcript |
+| M3 | Unprivileged execution | not checked | **Operator**, immediately before step 4, in the shell that will run it: `id -u` ≠ 0; `test -z "${SUDO_USER:-}"`; the command is not prefixed with `sudo` | transcript |
+| M4 | Lane order | not checked | **Owner**: records on #60 either that the E4 result has been accepted or an explicit decision to run E5 first. **Operator**: confirms that record before step 4 | decision link |
+| M5 | Single use | the preflight refuses an output path that already exists (`:205`), but cannot detect a second run if that path was removed | **Operator**: never delete, rename or reuse an output directory. After the run, archive the output directory and the authorization file outside the guest, with their sha256. A second run needs a new authorization naming a new directory. **Reviewer**: confirms there is exactly one output directory for that authorization sha256 | archive listing with sha256 |
+
+Stronger technical enforcement would be a candidate code change needing
+separate review and refreshed exact-SHA evidence. Examples are a preflight
+check of VM identity or effective user, document authentication, or a
+persistent single-use ledger. None is proposed here.
 
 ## 5. Commands and expected outputs (inside the guest)
 
@@ -247,7 +275,10 @@ accepts the evidence:
   `git.dirty` false, `git.src_tree` = `6d43cdbd…`, `termination_authorized`
   true, `authorization.document_sha256` = `sha256sum` of the signed file,
   `authorization.production.pin_matches` true;
-- `authorization.json` in the output equals the signed document;
+- `authorization.json` in the output equals the signed document, and its
+  sha256 equals the value the owner recorded on #60 (§4.1 M1);
+- the §4.1 checklist records M1–M5 as done immediately before the run, and
+  there is exactly one output directory for this authorization;
 - `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
   run, the run's `PYTHONPYCACHEPREFIX` is still absent, and the interpreter
   identity is recorded;
@@ -275,6 +306,8 @@ Stop **before** step 4 if any of these is true:
 - `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or `sha256sum scripts/qualify_sec_recovery.py` ≠ `5e1f071a…`;
 - `check_no_bytecode` reports any `__pycache__` or `.pyc`, or the
   qualification checkout was used for any command outside §5 steps 1, 2 and 4;
+- any manual condition M1–M5 (§4.1) has not been checked and recorded
+  immediately before the invocation;
 - step 2 or 3 deviates from the expected output;
 - independent review of the six cases at this exact harness, or the owner's lane-order decision, is missing;
 - the authorization is expired, not yet valid, longer than 7 days, names

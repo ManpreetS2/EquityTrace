@@ -36,6 +36,13 @@ below. Approving this request does not authorize E5.
 4. `--verify-evidence` passed in the guest (75 manifest entries, 24 responses).
 5. The candidate commit is unchanged. Any new commit that the run would check
    out voids this request.
+6. The manual conditions in `e4-package.md` §4.1 are accepted as procedural
+   controls, with their checklist steps assigned: M1 owner authentication and
+   recorded decision with the authorization file's sha256, M2 **observed**
+   guest identity (`owner_attested` is not acceptable), M3 unprivileged
+   execution in the dedicated guest, M4 host memory configuration, and M5
+   single use. The validator does not authenticate the author, verify a
+   signature, or enforce isolation.
 
 ## What would be authorized
 
@@ -98,6 +105,9 @@ host is AMD64). Otherwise the request is void and must be redrafted.
 - [ ] Independent review conditions 1–5 above are met (reviewer and links recorded).
 - [ ] I approve E4 for candidate commit `d3a7d0161b7f942477110925ce937dfa81ce34e2` and will write and sign the document above outside the repository.
 
-The decision is recorded on issue #59. A signature on this draft, or a
-check mark in this file, is not itself an authorization; only the signed
-external document is.
+The owner records the decision personally on issue #59, including the sha256
+of the authorization file (§4.1 M1). A check mark in this file is not itself
+an authorization. The authorization is the external document written by the
+owner together with that recorded decision. "Signed" means exactly that; the
+document carries no cryptographic signature, and the validator does not
+authenticate its author.

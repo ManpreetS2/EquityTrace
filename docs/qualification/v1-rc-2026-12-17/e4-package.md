@@ -315,6 +315,29 @@ dynamic, or which VM it is. That is why §3.2 is required as well.
 5. The owner signs the authorization document (draft:
    [`e4-authorization-request-draft.md`](e4-authorization-request-draft.md)).
 
+### 4.1 Manual conditions (not enforced by the validators)
+
+**Terminology.** In these documents, "signed" means that the owner personally
+wrote the authorization file and recorded the decision. The file has no
+cryptographic signature. The JSON validator checks the document's fields
+against the live checkout, evidence and guest facts. It does **not**
+authenticate who wrote it, verify any signature, or enforce isolation. The
+conditions below are therefore procedural. Each has an explicit checklist
+step, and the run must not start until every step is done and recorded.
+
+| # | Condition | What the code does and does not check | Checklist step (who, when) | Record |
+|---|---|---|---|---|
+| M1 | Owner authentication and decision | `authorized_by` only has to be non-empty and not a placeholder (`scripts/capacity_execute.py:226-227`) | **Owner**, before the run: personally records the E4 decision on #59, naming the candidate commit and the sha256 of the authorization file. **Operator**, immediately before step 5: `sha256sum <authorization>` must equal the recorded value; otherwise abort | decision link and sha256 in the run notes; after the run, `sha256sum <output>/authorization.json` equals it |
+| M2 | Observed guest identity | `guest.identifier` is compared only when an identifier was observed (`:156-163`). Otherwise the run records `owner_attested` (`:402-404`), and the probe falls back to the hostname if `/etc/machine-id` is missing (`:105-111`). Hyper-V configuration is not visible to it at all | **Operator**, immediately before step 5: `/etc/machine-id` exists; `read_guest_facts()` `observed_identifier` equals it and equals `guest.identifier`; host evidence (§3.2) from the same session shows the same VM ID, and its BIOSGUID corresponds to the guest SMBIOS UUID. A missing or different observed identifier aborts the run. An `owner_attested` result is never acceptable | §3.2 and §3.3 transcripts; `execution.json` `identifier_verification` = `observed` |
+| M3 | Unprivileged execution inside the dedicated guest | no check of the effective user or of the VM | **Operator**, immediately before step 5: `id -u` ≠ 0; `test -z "${SUDO_USER:-}"`; `systemd-detect-virt` = `microsoft` | transcript |
+| M4 | Fixed 4096 MiB, Dynamic Memory off, no competing load | the harness sees only guest memory and swap | **Owner**, immediately before and after the run: §3.2 | §3.2 transcripts |
+| M5 | Single use | the preflight refuses an output path that already exists (`:296`), but cannot detect a second run if that path was removed | **Operator**: never delete, rename or reuse an output directory. After the run, archive the output directory and the authorization file outside the guest, with their sha256. A second run always needs a new authorization naming a new directory. **Reviewer**: confirms there is exactly one output directory for that authorization sha256 | archive listing with sha256 |
+
+Stronger technical enforcement would be a candidate code change needing
+separate review and refreshed exact-SHA evidence. Examples are checking
+the effective user or VM identity in the preflight, authenticating the
+document, or keeping a persistent single-use ledger. None is proposed here.
+
 ## 5. Commands and expected outputs (inside the guest)
 
 Steps 1–4 are preparation and are permitted once the guest exists. Step 5
@@ -444,9 +467,12 @@ accepts the evidence:
 - `execution.json`: `git.head` = `d3a7d01…`, `git.dirty` false;
   `production.pin_matches` true; evidence identity as in §2 with
   `verified` = 75 / 24; `guest` matches the authorization;
-  `identifier_verification` = `observed`; `gates` = 1073741824 / 300.0 / 3600.0;
+  `identifier_verification` = `observed` (never `owner_attested`, §4.1 M2); `gates` = 1073741824 / 300.0 / 3600.0;
   `executor` = separate worker process per case; `network` blocked; `retries` 0;
-- `authorization.json` in the output is byte-identical to the signed file;
+- `authorization.json` in the output is byte-identical to the signed file, and
+  its sha256 equals the value the owner recorded on #59 (§4.1 M1);
+- the §4.1 checklist records M1–M5 as done, and there is exactly one output
+  directory for this authorization;
 - `(cd <output> && sha256sum -c SHA256SUMS)` reports every file `OK`;
 - `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
   run, the run's `PYTHONPYCACHEPREFIX` was absent before and is still absent
@@ -470,6 +496,10 @@ authorization is required.
 ## 7. Abort conditions
 
 Stop **before** invoking step 5 if any of these is true:
+
+- any manual condition M1–M5 (§4.1) has not been checked and recorded, or
+  `read_guest_facts()` does not report an `observed_identifier` equal to
+  `/etc/machine-id` and to `guest.identifier`;
 
 - any §3.2 or §3.3 criterion fails, or the evidence is missing;
 - `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or the LF digests in step 1 differ;
