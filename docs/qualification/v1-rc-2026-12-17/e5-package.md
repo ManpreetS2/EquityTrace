@@ -140,6 +140,64 @@ does not match (`verify_case`, `scripts/qualify_sec_recovery.py:318-334`:
 method, non-zero exit, `pid` = `ready.json` `pid`, `case_id`, `run_id`). The
 reviewer checks the files again independently.
 
+**What the bounded-target claim rests on.** It rests on two things only: the
+reviewed direct-child termination path (`scripts/qualify_sec_recovery.py:472-484`,
+where `process = child(directory, "worker")` is followed by `process.kill()`
+on that same `Popen` handle), and the six per-case receipts checked above.
+Before and after `ps` listings (§5 step 4) are **context only**. A process can
+start and exit between two snapshots, and an unrelated exit cannot be
+attributed to the harness from snapshots. The listings are therefore not
+evidence for or against any claim about which processes ended.
+
+### 3.1 Optional continuous process-event evidence
+
+This package makes no claim about every process termination in the guest. If
+the owner wants such a claim, for example that nothing other than the six
+workers was sent a terminating signal during the run, the following becomes a
+precondition of the run and its criteria become PASS criteria. The owner
+decides this when approving the request.
+
+Setup, by the owner, before step 4. `sudo` is used for this setup only,
+outside the qualification command; the package install needs the network
+once and costs nothing:
+
+```bash
+sudo apt-get install -y auditd
+sudo systemctl enable --now auditd
+sudo auditctl -a always,exit -F arch=b64 -S kill,tkill,tgkill,pidfd_send_signal -k et-e5-signal
+sudo auditctl -l | grep et-e5-signal                   # expected: the rule above
+date -u +%Y-%m-%dT%H:%M:%SZ > ~/e5-window-start.txt    # immediately before step 4
+```
+
+This records every signal sent through those system calls by any process in
+the guest, with the sender's pid and executable, the target pid (`a0`, in
+hexadecimal in the raw record) and the signal (`a1`). Signals sent by the
+kernel itself, such as the out-of-memory killer, are not system calls, so the
+kernel log covers them instead.
+
+After step 4:
+
+```bash
+date -u +%Y-%m-%dT%H:%M:%SZ > ~/e5-window-end.txt
+sudo ausearch -k et-e5-signal -i > ~/e5-audit-signals.txt   # the rule exists only around the run
+journalctl -k --since "$(cat ~/e5-window-start.txt)" --until "$(cat ~/e5-window-end.txt)" > ~/e5-kernel-log.txt
+sudo auditctl -d always,exit -F arch=b64 -S kill,tkill,tgkill,pidfd_send_signal -k et-e5-signal
+```
+
+Criteria, when this option is used:
+
+- the six `termination.json` pids each appear as the target of exactly one
+  `kill` record with signal `SIGKILL`. All six records come from a single
+  sender pid (the harness) whose `exe` is the interpreter recorded under
+  §1.1, and whose parent is the operator's shell;
+- no record from the harness or any of its children targets any other pid;
+- every other record in the window comes from a process outside the harness
+  and is listed and explained by the reviewer;
+- `e5-kernel-log.txt` shows no out-of-memory kill during the window.
+
+Stopping a user-space process-exit tracer would itself require signalling it,
+which is why the daemon-based audit rule is preferred here.
+
 ## 4. Refusal checks
 
 | # | Check | Who may run it | Status at `d3a7d01…` |
@@ -243,7 +301,9 @@ Optionally, the owner may run R4 here, in the regression clone and after
 **Step 4 — authorized crash execution (owner only, only with a valid signed
 authorization).** As documented in
 `docs/verification/v1-e5-authorization-package.md` §3. Before invoking it,
-record the process baseline: `ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-before.txt`.
+record a process listing for context only (§3):
+`ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-before.txt`. If §3.1 is in force,
+start its audit rule first.
 
 ```bash
 check_no_bytecode                                      # must print NO-BYTECODE, otherwise abort
@@ -255,7 +315,7 @@ fresh_pycache
 echo "exit=$?"
 check_no_bytecode                                      # must still print NO-BYTECODE
 test ! -e "$PYTHONPYCACHEPREFIX" && echo "prefix still absent"
-ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-after.txt
+ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-after.txt   # context only, not a criterion
 ```
 
 ## 6. Pass / inconclusive / fail criteria
@@ -282,8 +342,11 @@ accepts the evidence:
 - `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
   run, the run's `PYTHONPYCACHEPREFIX` is still absent, and the interpreter
   identity is recorded;
-- `e5-ps-before.txt` and `e5-ps-after.txt` show no process ended other than
-  the harness's own short-lived children.
+- if the owner put §3.1 in force, every §3.1 criterion holds.
+
+The `ps` listings are context only and are not a PASS criterion. The
+bounded-target result rests on the reviewed direct-child path
+(`scripts/qualify_sec_recovery.py:472-484`) and on the six receipts above.
 
 **INCONCLUSIVE**: exit non-zero with `RecoveryMismatch` ("Acknowledgement race
 leaves ambiguous-arm coverage incomplete") and `matrix.json` `status`
@@ -327,5 +390,6 @@ The complete output directory: `authorization.json`, `environment.json`,
 `matrix.json` and every per-case `case.json`, `ready.json`,
 `commit_call_pending.json`, `commit_ack.json`, `termination.json`,
 `expected.json`, `verified.json`, `retries.json`, the logs and
-`synthetic.duckdb`. Also the step 1–3 transcripts and the before/after process
-listings.
+`synthetic.duckdb`. Also the step 1–3 transcripts, the before/after process
+listings (context only), and, if §3.1 was in force, `e5-window-start.txt`,
+`e5-window-end.txt`, `e5-audit-signals.txt` and `e5-kernel-log.txt`.
