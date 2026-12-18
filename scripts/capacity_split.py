@@ -81,6 +81,32 @@ def worker_environment() -> dict[str, str]:
     return env
 
 
+def worker_command(python: str, env: dict[str, str]) -> tuple[str, dict[str, str]]:
+    """The interpreter to start and its environment, so that the started process is the one
+    that replies.
+
+    On Windows a virtual environment's ``python.exe`` is a launcher: it starts the base
+    interpreter as a child and relays its I/O, so the pid ``Popen`` returns is not the pid in the
+    worker's replies and the identity check (correctly) refuses every reply. When ``python`` is
+    such a launcher, start the base interpreter directly and point it at the same environment
+    exactly as the launcher does (``__PYVENV_LAUNCHER__``); the worker then runs with the same
+    prefix and packages, and its pid is the pid this controller records. Everywhere else the
+    command is unchanged.
+    """
+    if sys.platform != "win32":
+        return python, env
+    launcher = Path(python)
+    base = getattr(sys, "_base_executable", "") or ""
+    if (
+        launcher.resolve() != Path(sys.executable).resolve()
+        or not base
+        or Path(base).resolve() == launcher.resolve()
+        or not (launcher.parent.parent / "pyvenv.cfg").is_file()
+    ):
+        return python, env
+    return base, {**env, "__PYVENV_LAUNCHER__": str(launcher)}
+
+
 class WorkerExecutor:
     scope = "separate_worker_process"
     independent_measurement = True
@@ -122,16 +148,17 @@ class WorkerExecutor:
             raise WorkerFailure("Worker already started")
         self.directory.mkdir(parents=True, exist_ok=True)
         self._stderr = open(self.directory / "worker.stderr.log", "xb")  # noqa: SIM115
+        python, env = worker_command(self.python, worker_environment())
         try:
             self.proc = subprocess.Popen(
                 # -I ignores PYTHONDONTWRITEBYTECODE, so -B is what keeps the worker from writing
                 # .pyc files into the checkout's src tree.
-                [self.python, "-I", "-B", str(self.worker_script)],
+                [python, "-I", "-B", str(self.worker_script)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=self._stderr,
                 cwd=self.directory,
-                env=worker_environment(),
+                env=env,
             )
         except BaseException:
             self._close_stderr()

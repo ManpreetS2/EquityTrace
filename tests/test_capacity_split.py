@@ -396,3 +396,47 @@ def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path,
     inv = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in sums}
     assert "authorization.json" in inv and "matrix-result.json" in inv and "execution.json" in inv
     assert inv["authorization.json"] == hashlib.sha256(auth_path.read_bytes()).hexdigest()
+
+
+def test_worker_command_is_unchanged_off_windows(monkeypatch):
+    monkeypatch.setattr(split.sys, "platform", "linux")
+    env = {"A": "1"}
+    assert split.worker_command(sys.executable, env) == (sys.executable, env)
+
+
+def test_worker_command_starts_the_base_interpreter_for_a_windows_venv_launcher(
+    tmp_path, monkeypatch
+):
+    venv = tmp_path / "venv"
+    (venv / "Scripts").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = elsewhere\n")
+    launcher = venv / "Scripts" / "python.exe"
+    launcher.write_bytes(b"")
+    base = tmp_path / "base" / "python.exe"
+    monkeypatch.setattr(split.sys, "platform", "win32")
+    monkeypatch.setattr(split.sys, "executable", str(launcher))
+    monkeypatch.setattr(split.sys, "_base_executable", str(base), raising=False)
+    python, env = split.worker_command(str(launcher), {"A": "1"})
+    assert python == str(base)
+    assert env == {"A": "1", "__PYVENV_LAUNCHER__": str(launcher)}
+
+
+def test_worker_command_leaves_an_explicit_or_non_venv_interpreter_alone(tmp_path, monkeypatch):
+    other = tmp_path / "other" / "python.exe"
+    monkeypatch.setattr(split.sys, "platform", "win32")
+    monkeypatch.setattr(split.sys, "_base_executable", str(tmp_path / "base.exe"), raising=False)
+    assert split.worker_command(str(other), {}) == (str(other), {})  # not this interpreter
+    # this interpreter, but no pyvenv.cfg beside it
+    plain = tmp_path / "plain" / "python.exe"
+    monkeypatch.setattr(split.sys, "executable", str(plain))
+    assert split.worker_command(str(plain), {}) == (str(plain), {})
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the venv launcher exists only on Windows")
+def test_started_worker_pid_is_the_replying_process_on_windows(tmp_path):
+    ex = split.WorkerExecutor(tmp_path / "w")
+    try:
+        ready = ex.start()
+        assert ready["pid"] == ex.pid == ex.proc.pid
+    finally:
+        ex.finish()
