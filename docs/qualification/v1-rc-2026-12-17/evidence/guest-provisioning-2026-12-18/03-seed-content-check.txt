@@ -1,0 +1,17 @@
+$ grep -a -c -F <string> seed.iso   (count of occurrences; read-only)
+CIDATA                                                                   1
+#cloud-config                                                            1
+hostname: et-e4-qual-01                                                  2
+instance-id: et-e4-qual-01                                               1
+name: etqual                                                             1
+lock_passwd: true                                                        1
+ssh_pwauth: false                                                        1
+disable_root: true                                                       1
+sudo: ALL=(ALL) NOPASSWD:ALL                                             1
+AAAAC3NzaC1lZDI1NTE5AAAAIKKu9U0rKrO5QREAAt16t9pcdPHxEh/hApEmFbwV+mRX     1
+swapoff -a                                                               1
+rm -f /swap.img                                                          1
+mask, swap.target                                                        1
+unattended-upgrades.service                                              1
+auditd                                                                   1
+PRIVATE KEY                                                              0

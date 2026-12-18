@@ -1,0 +1,14 @@
+PS> Get-Service vmms, vmcompute, hvhost   (non-elevated, read-only, 2026-12-18T23:33Z)
+Name       Status StartType
+----       ------ ---------
+hvhost    Running    Manual
+vmcompute Running    Manual
+vmms      Running Automatic
+
+PS> (Get-Command Get-VM).Source
+Hyper-V
+
+PS> Get-VM   (non-elevated)
+refused: You do not have the required permission to complete this task. Contact the administrator of the authorization policy for the computer '<HOST>'.
+
+Listing VMs and reading VM settings needs an elevated session; that evidence is captured by create-et-guest.ps1 and by the owner (e4-package.md section 3.2).

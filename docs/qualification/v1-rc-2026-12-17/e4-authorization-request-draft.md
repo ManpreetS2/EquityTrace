@@ -20,7 +20,7 @@ below. Approving this request does not authorize E5.
 | `snapshot_final_manifest_sha256` | `87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf` |
 | `design_pin` | `92902bb5c04c34fe023da5c854f88bfe30a21e5b` |
 | Generated manifest sha256 at this commit | `<RECORDED_AT_GENERATION_AND_INDEPENDENTLY_APPROVED>` |
-| Guest | dedicated Hyper-V Ubuntu 24.04 VM, proposed `et-e4-qual-01`; VM ID `<FROM_HOST_EVIDENCE>`; fixed 4096 MiB, Dynamic Memory off; zero swap |
+| Guest | dedicated Hyper-V VM `et-e4-qual-01` created by `create-et-guest.ps1` (sha256 `92aac3d6…548a`) from the verified Ubuntu Server 24.04 LTS cloud image and NoCloud seed (`e4-package.md` §3.1.1); VM ID `<FROM_HOST_EVIDENCE>`; fixed 4096 MiB, Dynamic Memory off; zero swap verified in the guest; runs as `etqual` |
 | Package identity | this directory at the reviewed pull-request head; `candidate-identity.json` sha256 as listed in [`SHA256SUMS`](SHA256SUMS) |
 
 ## Conditions that must all be met before signing
@@ -75,7 +75,7 @@ code rejects placeholders: any of `<`, `>`, `OWNER`, `TODO`, `FILL` in
     "snapshot_final_manifest_sha256": "87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf",
     "design_pin": "92902bb5c04c34fe023da5c854f88bfe30a21e5b"
   },
-  "output_directory": "<ABSOLUTE_NEW_DIRECTORY_IN_THE_GUEST_e.g._/srv/et-qual/e4-capacity-run-01>",
+  "output_directory": "<ABSOLUTE_NEW_DIRECTORY_IN_THE_GUEST_e.g._/home/etqual/et-runs/e4-capacity-run-01>",
   "guest": {
     "system": "Linux",
     "machine": "x86_64",

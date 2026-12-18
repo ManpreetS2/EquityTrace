@@ -185,49 +185,101 @@ when it is generated (§5 step 4) and must then be approved independently.
 
 Per the owner decision of 2026-12-18 (#66): one dedicated, disposable local
 Hyper-V Ubuntu guest; fixed 4096 MiB; Dynamic Memory off; zero swap; no paid
-or cloud resources. Hyper-V is not installed on the host yet. Enabling it
-needs elevation and a reboot, and happens only with the owner present.
-Nothing in this section has been executed.
+or cloud resources.
+
+**Current state (2026-12-18).** The Hyper-V role is installed on the host,
+and its services (`vmms`, `vmcompute`, `hvhost`) are running
+([`evidence/guest-provisioning-2026-12-18/04-…`](evidence/guest-provisioning-2026-12-18/04-hyperv-services.txt)).
+The guest artifacts in §3.1.1 are prepared and verified. The VM itself has
+not been created: the owner creates it by running `create-et-guest.ps1` once
+from an elevated session. No qualification command has been run in any guest.
 
 ### 3.1 Expected configuration
 
 | Property | Required | Notes |
 |---|---|---|
 | Host | Windows 11 Pro 10.0.26300 x64, AMD Ryzen 7 7800X3D, 63.1 GiB RAM (recorded on #66) | host facts are recorded again on the day of the run |
-| Hypervisor | Hyper-V role (`Microsoft-Hyper-V-All`) | WSL2, Docker Desktop and container limits are **not** acceptable evidence |
-| VM | new, dedicated, Generation 2; proposed name `et-e4-qual-01` | no existing VM is reused or modified |
-| Startup memory | exactly 4096 MiB = 4294967296 bytes | `Set-VMMemory -StartupBytes 4096MB` |
-| Dynamic Memory | **disabled** | `Set-VMMemory -DynamicMemoryEnabled $false` |
-| Virtual processors | fixed count, proposed 4 | not a gate; recorded |
-| Disk | a new VHDX used by this VM only, no differencing parent | recorded with `Get-VHD` |
-| Checkpoints | automatic checkpoints disabled; at most one baseline checkpoint taken while the VM is off, before the run; none during the run | recorded with `Get-VMSnapshot` |
+| Hypervisor | Hyper-V role, installed; `vmms`, `vmcompute`, `hvhost` running | WSL2, Docker Desktop and container limits are **not** acceptable evidence |
+| VM | new, dedicated, Generation 2, named `et-e4-qual-01`, created by `create-et-guest.ps1` | the script refuses to run if a VM with that name exists and touches no other VM |
+| Startup memory | exactly 4096 MiB = 4294967296 bytes | `Set-VMMemory -StartupBytes 4096MB` (in the script) |
+| Dynamic Memory | **disabled** | `Set-VMMemory -DynamicMemoryEnabled $false` (in the script) |
+| Virtual processors | 4 | not a gate; recorded |
+| Disk | its own dynamic VHDX (64 GiB virtual), a copy of the verified converted image under `C:\Hyper-V\et-e4-qual-01\`, no differencing parent | recorded with `Get-VHD` |
+| Checkpoints | disabled (`CheckpointType Disabled`, automatic checkpoints off) | recorded with `Get-VMSnapshot`; none may exist |
 | Secure Boot | on, template `MicrosoftUEFICertificateAuthority` (needed for Ubuntu) | recorded |
-| Network | `Default Switch` for setup only (clone, `uv` downloads); recommended disconnected during the run | the harness also blocks the network in-process |
-| Guest OS | Ubuntu Server 24.04 LTS, amd64 (`uname -m` = `x86_64`) | |
-| Swap | none: no swap partition, no `/swap.img` (remove the installer's default swap file and its `/etc/fstab` line), no zram | gate: guest-observed `SwapTotal` 0 and no swap devices |
-| Software in the guest | `git`, `uv` (0.13.6 was used for the preparation evidence), CPython 3.12 | versions recorded |
-| Run user | an unprivileged user; no `sudo` for any qualification command | |
+| Start/stop actions | `AutomaticStartAction Nothing`, `AutomaticStopAction ShutDown` | the VM does not start with the host |
+| Network | `Default Switch`, used for setup (package install, clone, `uv` downloads); recommended disconnected during the run | the harness also blocks the network in-process |
+| Guest OS | Ubuntu Server 24.04 LTS (noble), amd64 (`uname -m` = `x86_64`), from the official cloud image (§3.1.1) | the cloud image is the same Ubuntu Server release, prebuilt rather than installed interactively |
+| Swap | none: the seed runs `swapoff -a`, removes swap lines from `/etc/fstab`, deletes `/swap.img` and masks `swap.target`; no zram | gate: still verified by the guest-observed checks in §3.3, never assumed from the seed |
+| Unattended changes | the seed disables `unattended-upgrades.service`, `apt-daily.timer` and `apt-daily-upgrade.timer` | so packages do not change during a run |
+| Software in the guest | from the seed: `git`, `ca-certificates`, `curl`, `python3` (CPython 3.12), `python3-venv`, `auditd`. **`uv` is not in the seed**: install it as `etqual` (0.13.6 was used for the preparation evidence), e.g. `curl -LsSf https://astral.sh/uv/0.13.6/install.sh \| sh`, and record `uv --version` | versions recorded |
+| Run user | `etqual` (non-root, §3.1.2); no `sudo` for any qualification command | `id -u` ≠ 0 checked under §4.1 M3 |
 | Competing load | no other VM running, WSL stopped (`wsl --shutdown`), Docker Desktop stopped, host set not to sleep or hibernate during the run | recorded before and after |
 
-Proposed creation commands, **for the owner to run when present** (elevated
-PowerShell after Hyper-V is enabled and the host has rebooted). They are
-listed so they can be reviewed; they have not been run:
+#### 3.1.1 Provisioning (prepared; the VM is created by the owner)
 
-```powershell
-$vm  = 'et-e4-qual-01'
-$vhd = 'D:\Hyper-V\et-e4-qual-01\et-e4-qual-01.vhdx'   # any new path used by this VM only
-New-VM -Name $vm -Generation 2 -MemoryStartupBytes 4096MB -NewVHDPath $vhd -NewVHDSizeBytes 64GB -SwitchName 'Default Switch'
-Set-VMMemory    -VMName $vm -DynamicMemoryEnabled $false -StartupBytes 4096MB
-Set-VMProcessor -VMName $vm -Count 4
-Set-VMFirmware  -VMName $vm -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
-Set-VM          -Name   $vm -AutomaticCheckpointsEnabled $false
-Add-VMDvdDrive  -VMName $vm -Path 'C:\ISO\ubuntu-24.04-live-server-amd64.iso'   # verify the ISO's published SHA256 first
-```
+The guest is not installed from an ISO. It boots the official Ubuntu Server
+24.04 LTS cloud image and is configured on first boot by a cloud-init NoCloud
+seed. All artifacts are on the host, and their digests were re-verified
+independently
+([`evidence/guest-provisioning-2026-12-18/`](evidence/guest-provisioning-2026-12-18/README.md)):
+
+| Artifact | Identity | How it was verified |
+|---|---|---|
+| Cloud image `noble-server-cloudimg-amd64.img` | sha256 `8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757` | equals its entry in Ubuntu's `SHA256SUMS`, whose detached signature verifies with key `D2EB 4462 6FDD C30B 513D 5BB7 1A5D 6C4C 7DB8 7C81` (UEC Image Automatic Signing Key) |
+| Converted disk `et-e4-qual-01.vhdx` (source copy) | sha256 `e4a69626c634e38c1547c11b96e0e9835b20727c88138d5207194571d3317a21` | converted from the image with `qemu-img` (`resize 64G`, then `convert -O vhdx -o subformat=dynamic`; script `mkvhdx.sh`, sha256 `433553d6…0798`). The VHDX carries generated identifiers, so the digest identifies this file and is not reproducible from the image; contents can be compared with `qemu-img compare` |
+| Seed `seed.iso` (volume label `CIDATA`) | sha256 `76c03d12d290022ff95823f9afb60aeb8a970022ad4178183609b82dacd2029c` | built by `build-seed.py` (sha256 `0d8f007f…4199`); contents checked (`03-seed-content-check.txt`) |
+| `create-et-guest.ps1` | sha256 `92aac3d6c73e3414f2d1071e2825bcd90d33f426bf59d6325963be7839a1548a` | read in full; creates only `et-e4-qual-01`; changes no host setting, firewall or network configuration; does not reboot |
+| `remove-et-guest.ps1` | sha256 `63626053380ed01507b84735b1e3e38d2968cf9cb915bf922bcf0442ee2dd267` | owner-run, only after the evidence has been accepted; removes only this VM and its own disk |
+
+What `create-et-guest.ps1` does, run once by the owner from an elevated
+PowerShell. It refuses to run if it is not elevated, if `et-e4-qual-01`
+already exists, if `Default Switch` is missing, or if an artifact is missing.
+
+1. Copies the converted VHDX to `C:\Hyper-V\et-e4-qual-01\et-e4-qual-01.vhdx`.
+2. Runs `New-VM` with Generation 2, 4096 MiB, that VHDX and `Default Switch`,
+   then sets Dynamic Memory off, 4 vCPU, Secure Boot on
+   (`MicrosoftUEFICertificateAuthority`), checkpoints disabled, automatic
+   start `Nothing` and automatic stop `ShutDown`.
+3. Attaches `seed.iso` as a DVD drive, sets the hard disk as first boot
+   device, and starts the VM. On first boot cloud-init applies the seed:
+   creates `etqual`, installs the packages above, removes swap, disables the
+   apt timers, and writes `/var/lib/cloud/et-guest-ready`.
+4. Writes a host-evidence file next to the artifacts. It contains `Get-VM`
+   (Name, Id, Generation, Version, State, ProcessorCount, MemoryStartup,
+   MemoryAssigned, DynamicMemoryEnabled, AutomaticCheckpointsEnabled, Path),
+   `Get-VMMemory`, `Get-VMFirmware`, `Get-VHD`, `Get-VMSnapshot`, the
+   BIOSGUID and the VM list. This is creation-time evidence only. §3.2 must
+   still be captured again by the owner immediately before (and after) the
+   run.
+
+#### 3.1.2 Guest access and run user
+
+- Access is SSH public-key authentication only, as the user `etqual`.
+  Password login is disabled (`ssh_pwauth: false`, `lock_passwd: true`) and
+  root login is disabled (`disable_root: true`). The single authorized key is
+  [`evidence/guest-provisioning-2026-12-18/et_guest_ed25519.pub`](evidence/guest-provisioning-2026-12-18/et_guest_ed25519.pub)
+  (sha256 `74acf809bbbd3d08a770e130a19b1b104fae93042d4ac6ef38fd45673f134c88`).
+  The private key stays on the host and is not part of this package.
+- The harness, every qualification command and every regression command run
+  as `etqual` (`id -u` ≠ 0), never through `sudo` (§4.1 M3).
+- **Disclosed:** the seed gives `etqual` passwordless `sudo`. It is needed for
+  setup steps (reading the SMBIOS UUID in §3.3, the optional audit rule in
+  `e5-package.md` §3.1). The harness code contains no `sudo` invocation (a
+  search of `scripts/` and `src/` at `d3a7d01…` finds none), and M3 requires
+  that no qualification command is started through `sudo`. The kernel bound
+  described in `e5-package.md` §3 therefore depends on the harness itself
+  running as `etqual`, which is what M3 checks. The owner may optionally
+  remove the `sudo` grant after setup and before the run (for example the
+  cloud-init file under `/etc/sudoers.d/`). Doing so is not a precondition.
 
 ### 3.2 Host-side evidence (owner-supplied; the harness cannot observe it)
 
-Collect it with the VM running, immediately before the run, and again
-immediately after. Read-only commands:
+`create-et-guest.ps1` records a subset of this when it creates the VM
+(§3.1.1 step 4). That file is creation-time evidence and does not replace the
+capture below. The owner collects the full set, from an elevated session with
+the VM running, immediately before the run, and again immediately after.
+Read-only commands:
 
 ```powershell
 $vm = 'et-e4-qual-01'
@@ -358,8 +410,8 @@ Until then, the stop conditions in §4, §6 and §7 apply unchanged.
 | Generated manifest at `d3a7d01…` | Not produced | §5 step 4; diff limited to `/code/head` and `/code/production/head` |
 | Independent manifest checker output and its sha256 | Not produced | §4 item 3 |
 | Independent acceptance of the manifests and oracles at `d3a7d01…` | Not given | §4 item 4 |
-| Hyper-V host evidence | The VM does not exist; Hyper-V is not installed | §3.2, collected with the owner present |
-| Guest-observed evidence | The guest does not exist | §3.3 |
+| Hyper-V host evidence | Hyper-V is installed and running; the VM has not been created yet (`create-et-guest.ps1` awaits the owner). Its creation-time host evidence does not replace §3.2 | §3.2, captured by the owner immediately before and after the run |
+| Guest-observed evidence | The guest has not been created yet | §3.3 |
 
 ## 5. Commands and expected outputs (inside the guest)
 
@@ -442,12 +494,12 @@ Expected:
 **Step 4 — private evidence and generated manifest (offline).** The owner
 copies the review package and snapshot from the private archive into the
 guest, outside the checkout, e.g.
-`/srv/et-private/review-snapshot-20261029T053350Z-v1` and
-`/srv/et-private/snapshot-20261029T053350Z`. Do not substitute October 27
+`/home/etqual/et-private/review-snapshot-20261029T053350Z-v1` and
+`/home/etqual/et-private/snapshot-20261029T053350Z`. Do not substitute October 27
 data or newly fetched provider data.
 
 ```bash
-R=/srv/et-private/review-snapshot-20261029T053350Z-v1; S=/srv/et-private/snapshot-20261029T053350Z
+R=/home/etqual/et-private/review-snapshot-20261029T053350Z-v1; S=/home/etqual/et-private/snapshot-20261029T053350Z
 (cd "$R" && sha256sum -c SHA256SUMS)                  # expected: 11 lines "OK"
 sha256sum "$S/FINAL-SHA256SUMS.json"                   # expected: 87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf
 fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --verify-evidence --review "$R" --snapshot "$S"

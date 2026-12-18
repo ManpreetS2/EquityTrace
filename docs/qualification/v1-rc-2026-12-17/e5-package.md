@@ -101,7 +101,7 @@ destructively changed.
 
 **Isolated environment.** The dedicated, disposable Hyper-V Ubuntu guest
 described in [`e4-package.md`](e4-package.md) §3, used from a **new** clone
-directory at `d3a7d01…`, as the same unprivileged user (`id -u` ≠ 0), with no
+directory at `d3a7d01…`, as the same unprivileged user `etqual` (`id -u` ≠ 0; `e4-package.md` §3.1.2), with no
 `sudo`. E5 does not need the 4-GiB limit, but running inside that guest keeps
 every process the harness touches inside a disposable VM. The run starts only
 after the E4 evidence has been preserved outside the guest, or after an

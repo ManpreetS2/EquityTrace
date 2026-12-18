@@ -79,7 +79,7 @@ directory, and never commits it. The code rejects placeholders: any of `<`,
     "after_ack-direct_index_first",
     "after_ack-recovery_close_index_first"
   ],
-  "output_directory": "<ABSOLUTE_NEW_DIRECTORY_IN_THE_GUEST_e.g._/srv/et-qual/e5-crash-run-01>",
+  "output_directory": "<ABSOLUTE_NEW_DIRECTORY_IN_THE_GUEST_e.g._/home/etqual/et-runs/e5-crash-run-01>",
   "authorized_by": "<NAME_AND_REFERENCE>",
   "authorized_at": "<YYYY-MM-DDTHH:MM:SS+00:00>",
   "expires_at": "<AT_MOST_7_DAYS_AFTER_authorized_at>"

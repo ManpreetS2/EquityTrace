@@ -41,6 +41,7 @@ authorization requests and the E4 generated manifest.
 | [`e5-package.md`](e5-package.md) | E5 crash/process-termination qualification: harness identity, bounded scope, refusal checks, commands, expected outputs, criteria and aborts |
 | [`e5-authorization-request-draft.md`](e5-authorization-request-draft.md) | Draft exact-harness E5 authorization request, for the owner to approve only after independent review |
 | [`evidence/windows-host-2026-12-18/`](evidence/windows-host-2026-12-18/README.md) | Outputs of the non-executing self-checks run on the Windows preparation host, and which checks are Linux-guest-only |
+| [`evidence/guest-provisioning-2026-12-18/`](evidence/guest-provisioning-2026-12-18/README.md) | Verification of the prepared guest artifacts (signed Ubuntu cloud image, converted VHDX, NoCloud seed, creation script), the guest's public SSH key, and Hyper-V service state |
 | [`SHA256SUMS`](SHA256SUMS) | sha256 of every other file in this directory |
 
 ## How a reviewer verifies the digests
@@ -144,9 +145,11 @@ no effect on any gate.
   authorization file.
 - Writing, filling in or signing either authorization JSON. Only the owner
   writes those, outside the repository, after independent review.
-- Installing or enabling Hyper-V, creating, starting or modifying any VM, or
-  rebooting the host. Per the owner decision of 2026-12-18 on #66, guest
-  creation is approved for preparation but happens only with the owner present.
+- Creating, starting or modifying any VM, or rebooting the host, other than
+  as the owner's own steps. The Hyper-V role is installed and running. Per the
+  owner decision of 2026-12-18 on #66, guest creation is approved for
+  preparation and is performed by the owner, who runs `create-et-guest.ps1`
+  (`e4-package.md` §3.1.1).
 - Terminating any process. E5's scope is limited to the disposable synthetic
   worker processes that the harness itself spawns inside the isolated guest.
 - Changing the frozen candidate, any pinned production path, or any gate,

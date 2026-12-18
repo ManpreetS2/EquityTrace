@@ -61,9 +61,10 @@ not attempted, except where a row above records a designed refusal:
 - `read_guest_facts()` with `supported: true`, `/proc/meminfo`, `/proc/swaps`,
   `swapon --show`, `/etc/machine-id`, `systemd-detect-virt`, SMBIOS UUID: all
   guest-observed E4 evidence.
-- Hyper-V host evidence (`Get-VM`, `Get-VMMemory`, …): the Hyper-V role is not
-  installed on this host, and enabling it needs the owner present (elevation
-  and a reboot).
+- Hyper-V host evidence (`Get-VM`, `Get-VMMemory`, …): this needs the guest
+  to exist and an elevated session. The Hyper-V role has since been installed
+  and its services are running (see `../guest-provisioning-2026-12-18/`). The
+  owner captures this evidence per `e4-package.md` §3.2.
 - The worker/controller split (`tests/test_capacity_split.py` worker tests and
   E4 execution itself): fails closed on Windows by design.
 - `--verify-evidence` and `--generate-manifests`: they need the full private
