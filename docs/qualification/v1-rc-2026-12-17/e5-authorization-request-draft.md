@@ -95,7 +95,7 @@ The statement above is byte-identical to `AUTHORIZATION_STATEMENT` in
 
 | Owner-only record | Value |
 |---|---|
-| Lane-order decision | |
+| Lane-order decision | Owner directive, 2026-12-18: E4 first, then E5; E4 acceptance is required before E5. |
 | Immediate pre-run capture reference | |
 | Signature / decision and date | |
 

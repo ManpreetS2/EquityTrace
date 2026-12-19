@@ -478,8 +478,8 @@ apply unchanged.
 
 | Artifact | State at this package head | What is needed |
 |---|---|---|
-| Full private review package (11 files) | Only the 11 **published** digests match `scripts/capacity_evidence.py`. Three files (`REVIEW.md`, `capacity-matrix.json`, `manifest.json`) were re-hashed on the preparation host; the other eight were not available | all 11 files present in the guest, `sha256sum -c SHA256SUMS` OK, then `--verify-evidence` (§5 step 4) |
-| Snapshot `snapshot-20261029T053350Z` | Not available here. Its `FINAL-SHA256SUMS.json` digest, 75 entries and 24 responses come from earlier reports, not from a re-hash in this preparation | `--verify-evidence` in the guest reporting 75 / 24 against the pinned manifest digest |
+| Full private review package (11 files) | Located and hash-verified on the owner machine on 2026-12-18: 11 of 11 checks passed, as reported by the independent inventory | transfer privately to the guest; verify all 11 again, then run `--verify-evidence` (§5 step 4) before the E4 authorization decision |
+| Snapshot `snapshot-20261029T053350Z` | Located and hash-verified on the owner machine on 2026-12-18: pinned final-manifest digest matches; 75 matched, none missing, mismatched or extra; 24 raw responses | transfer privately to the guest and run `--verify-evidence` there reporting 75 / 24 against the pinned manifest digest before the E4 authorization decision |
 | Historical generated manifest at `e72b29f8…` (`add291cb…`) | Digest as reported on #61; the file was not available to re-hash | the reviewer obtains and re-hashes it before using it as the comparison base |
 | Generated manifest at `d3a7d01…` | Not produced | §5 step 4; diff limited to `/code/head` and `/code/production/head` |
 | Independent manifest checker output and its sha256 | Not produced | §4 item 3 |

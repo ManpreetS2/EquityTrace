@@ -180,6 +180,10 @@ baseline does not substitute for that capture.
 
 ### 4.1 Manual conditions (not enforced by the validator)
 
+**Lane-order decision, 2026-12-18:** the owner directed E4 first, then E5.
+Record that directive and confirm E4 acceptance on #60 before E5; it is not
+an E5 authorization. The separate authorization decision and date remain open.
+
 **Terminology.** "Signed" means that the owner personally wrote the
 authorization file and recorded the decision. The file has no cryptographic
 signature. `recovery_authorization.preflight` checks the document's fields

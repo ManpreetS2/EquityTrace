@@ -40,6 +40,7 @@ authorization requests and the E4 generated manifest.
 | [`e4-authorization-request-draft.md`](e4-authorization-request-draft.md) | Draft exact-SHA E4 authorization request, for the owner to approve only after independent review |
 | [`e5-package.md`](e5-package.md) | E5 crash/process-termination qualification: harness identity, bounded scope, refusal checks, commands, expected outputs, criteria and aborts |
 | [`e5-authorization-request-draft.md`](e5-authorization-request-draft.md) | Draft exact-harness E5 authorization request, for the owner to approve only after independent review |
+| [`rc-readiness.md`](rc-readiness.md) | Candidate identity, recorded checks and remaining E4–E7 decisions |
 | [`evidence/windows-host-2026-12-18/`](evidence/windows-host-2026-12-18/README.md) | Outputs of the non-executing self-checks run on the Windows preparation host, and which checks are Linux-guest-only |
 | [`evidence/guest-provisioning-2026-12-18/`](evidence/guest-provisioning-2026-12-18/README.md) | Verification of the prepared guest artifacts (signed Ubuntu cloud image, converted VHDX, NoCloud seed, creation script), the guest's public SSH key, and Hyper-V service state |
 | [`SHA256SUMS`](SHA256SUMS) | sha256 of every other file in this directory |
