@@ -1,0 +1,140 @@
+{
+  "status": "controls_passed",
+  "scope": "tiny offline stand-ins; proves adapter and oracle wiring, NOT capacity",
+  "code": {
+    "head": "d3a7d0161b7f942477110925ce937dfa81ce34e2",
+    "dirty": false,
+    "production": {
+      "pinned_production_sha": "240d3c0f8b4d04b9f1d667e73b16b15b445820ac",
+      "head": "d3a7d0161b7f942477110925ce937dfa81ce34e2",
+      "pinned_object_ids": {
+        "src/equitytrace": "6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876",
+        "uv.lock": "436ef02aeccf86a68375085bf03aae5fad4bf86b",
+        "pyproject.toml": "41beabe668ca6aee10870429e0f8d78cf2275cfd"
+      },
+      "observed_object_ids": {
+        "src/equitytrace": "6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876",
+        "uv.lock": "436ef02aeccf86a68375085bf03aae5fad4bf86b",
+        "pyproject.toml": "41beabe668ca6aee10870429e0f8d78cf2275cfd"
+      },
+      "production_files_modified": false,
+      "untracked_production_files": [],
+      "pin_matches": true
+    }
+  },
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cases": {
+    "mini-authentic": {
+      "case_id": "mini-authentic",
+      "status": "passed",
+      "failure": null,
+      "gate_breaches": [],
+      "measurement_problems": [],
+      "index_plan_absent_for": [],
+      "operations_completed": 5,
+      "operations_expected": 5,
+      "peak_rss_bytes": 227229696,
+      "worker_peak_rss_bytes": 227229696,
+      "controller_peak_rss_bytes": 227229696,
+      "guest_level_rss_upper_bound_bytes": 227229696,
+      "measurement_scope": "single_process_includes_oracle",
+      "measurement_final": {
+        "scope": "single_process_includes_oracle",
+        "worker_os_peak_rss_bytes": null,
+        "os_peak_expected": false
+      },
+      "final_sample": {
+        "worker_pid": 31148,
+        "worker_rss_bytes": 181555200,
+        "worker_peak_rss_bytes": 227229696,
+        "controller_pid": 31148,
+        "controller_rss_bytes": 181555200,
+        "controller_peak_rss_bytes": 227229696
+      },
+      "slowest_operation_seconds": 1.6684889999999086,
+      "case_seconds": 10.37158559999989,
+      "gates": {
+        "worker_peak_rss_bytes": 1073741824,
+        "operation_seconds": 300.0,
+        "case_seconds": 3600.0
+      },
+      "process_termination_executed": false,
+      "retries": 0
+    },
+    "mini-joint": {
+      "case_id": "mini-joint",
+      "status": "passed",
+      "failure": null,
+      "gate_breaches": [],
+      "measurement_problems": [],
+      "index_plan_absent_for": [],
+      "operations_completed": 7,
+      "operations_expected": 7,
+      "peak_rss_bytes": 249602048,
+      "worker_peak_rss_bytes": 249602048,
+      "controller_peak_rss_bytes": 249602048,
+      "guest_level_rss_upper_bound_bytes": 249602048,
+      "measurement_scope": "single_process_includes_oracle",
+      "measurement_final": {
+        "scope": "single_process_includes_oracle",
+        "worker_os_peak_rss_bytes": null,
+        "os_peak_expected": false
+      },
+      "final_sample": {
+        "worker_pid": 31148,
+        "worker_rss_bytes": 201605120,
+        "worker_peak_rss_bytes": 249602048,
+        "controller_pid": 31148,
+        "controller_rss_bytes": 201605120,
+        "controller_peak_rss_bytes": 249602048
+      },
+      "slowest_operation_seconds": 1.4188380999999026,
+      "case_seconds": 11.239844200000107,
+      "gates": {
+        "worker_peak_rss_bytes": 1073741824,
+        "operation_seconds": 300.0,
+        "case_seconds": 3600.0
+      },
+      "process_termination_executed": false,
+      "retries": 0
+    },
+    "mini-text": {
+      "case_id": "mini-text",
+      "status": "passed",
+      "failure": null,
+      "gate_breaches": [],
+      "measurement_problems": [],
+      "index_plan_absent_for": [],
+      "operations_completed": 5,
+      "operations_expected": 5,
+      "peak_rss_bytes": 267169792,
+      "worker_peak_rss_bytes": 267169792,
+      "controller_peak_rss_bytes": 267169792,
+      "guest_level_rss_upper_bound_bytes": 267169792,
+      "measurement_scope": "single_process_includes_oracle",
+      "measurement_final": {
+        "scope": "single_process_includes_oracle",
+        "worker_os_peak_rss_bytes": null,
+        "os_peak_expected": false
+      },
+      "final_sample": {
+        "worker_pid": 31148,
+        "worker_rss_bytes": 215941120,
+        "worker_peak_rss_bytes": 267169792,
+        "controller_pid": 31148,
+        "controller_rss_bytes": 215941120,
+        "controller_peak_rss_bytes": 267169792
+      },
+      "slowest_operation_seconds": 1.8461809000000358,
+      "case_seconds": 10.654005200000029,
+      "gates": {
+        "worker_peak_rss_bytes": 1073741824,
+        "operation_seconds": 300.0,
+        "case_seconds": 3600.0
+      },
+      "process_termination_executed": false,
+      "retries": 0
+    }
+  },
+  "process_termination_executed": false
+}

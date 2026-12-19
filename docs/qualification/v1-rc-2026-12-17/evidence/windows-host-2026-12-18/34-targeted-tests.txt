@@ -1,0 +1,4 @@
+$ uv run --no-sync pytest tests/test_sec_recovery_harness.py tests/test_sec_recovery_auth.py tests/test_e4_authorization_package.py -p no:cacheprovider
+................                                                         [100%]
+88 passed in 105.39s (0:01:45)
+exit=0

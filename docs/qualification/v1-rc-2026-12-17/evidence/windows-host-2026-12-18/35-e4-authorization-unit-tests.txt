@@ -1,0 +1,8 @@
+$ uv run --no-sync pytest "tests/test_capacity_split.py::test_validate_authorization_and_evaluate_guest_matrix" "tests/test_capacity_split.py::test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums" -p no:cacheprovider -rA
+..                                                                       [100%]
+=================================== PASSES ====================================
+=========================== short test summary info ===========================
+PASSED tests/test_capacity_split.py::test_validate_authorization_and_evaluate_guest_matrix
+PASSED tests/test_capacity_split.py::test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums
+2 passed in 0.72s
+exit=0

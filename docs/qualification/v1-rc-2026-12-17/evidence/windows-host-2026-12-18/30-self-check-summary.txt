@@ -1,0 +1,16 @@
+E5 matrix status: normal_controls_only | termination_executed: False | cases: 6
+   None passed termination_executed= False phase_coverage= False classification= normal_exit_control
+   None passed termination_executed= False phase_coverage= False classification= normal_exit_control
+   None passed termination_executed= False phase_coverage= False classification= normal_exit_control
+   None passed termination_executed= False phase_coverage= False classification= normal_exit_control
+   None passed termination_executed= False phase_coverage= False classification= normal_exit_control
+   None passed termination_executed= False phase_coverage= False classification= normal_exit_control
+E5 environment.json harness_sha256: 5e1f071a0427011fca0285b014cc1fec1387b3dc0d74d9f4f9fbe189cef0da62
+E5 environment.json git: {'head': 'd3a7d0161b7f942477110925ce937dfa81ce34e2', 'src_tree': '6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876', 'dirty': False} | termination_authorized: False | authorization: None
+E5 termination.json files: 0
+E4 self-check status: controls_passed | scope: tiny offline stand-ins; proves adapter and oracle wiring, NOT capacity
+E4 code: {'head': 'd3a7d0161b7f942477110925ce937dfa81ce34e2', 'dirty': False} | pin_matches: True | untracked_production_files: []
+E4 observed_object_ids: {'src/equitytrace': '6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876', 'uv.lock': '436ef02aeccf86a68375085bf03aae5fad4bf86b', 'pyproject.toml': '41beabe668ca6aee10870429e0f8d78cf2275cfd'}
+E4 cases: {'mini-authentic': 'passed', 'mini-joint': 'passed', 'mini-text': 'passed'}
+E4 process_termination_executed: False
+platform: Windows-11-10.0.26300-SP0

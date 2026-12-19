@@ -1,0 +1,29 @@
+$ .venv/Scripts/python.exe scripts/qualify_sec_capacity.py --plan
+{
+  "executed": false,
+  "capacity_execution": "NOT_AUTHORIZED",
+  "process_termination": false,
+  "network": "blocked; offline transport serves pinned bytes only",
+  "cases": 9,
+  "target_operations": 55,
+  "setup_publications": 56,
+  "historical_failed_audit_rows_per_case": 5000,
+  "authentic_issuers": 7,
+  "gates": {
+    "worker_peak_rss_bytes": 1073741824,
+    "operation_seconds": 300.0,
+    "case_seconds": 3600.0
+  },
+  "evidence_identity": {
+    "package_id": "review-snapshot-20261029T053350Z-v1",
+    "snapshot_final_manifest_sha256": "87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf",
+    "design_pin": "92902bb5c04c34fe023da5c854f88bfe30a21e5b"
+  },
+  "production_code_target": {
+    "accepted_repair_sha": "240d3c0f8b4d04b9f1d667e73b16b15b445820ac",
+    "meaning": "tree ids of src/equitytrace, uv.lock and pyproject.toml must equal the accepted E2 repair"
+  },
+  "guest_platform": "SELECTED, UNVERIFIED: dedicated Hyper-V Ubuntu guest, fixed 4096 MiB, zero swap; guest identity and resources are not yet evidenced, and this host is not qualification evidence",
+  "oracle": "independent, derived from pinned input bytes and frozen clocks/run IDs"
+}
+exit=0

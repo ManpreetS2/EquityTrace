@@ -1,0 +1,16 @@
+$ gpg --fingerprint D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81   (key fetched over HTTPS from keyserver.ubuntu.com into a new empty keyring)
+pub   rsa4096 2009-09-15 [SC]
+      D2EB 4462 6FDD C30B 513D  5BB7 1A5D 6C4C 7DB8 7C81
+uid           [ unknown] UEC Image Automatic Signing Key <cdimage@ubuntu.com>
+
+$ gpg --status-fd 1 --verify SHA256SUMS.gpg SHA256SUMS
+gpg: Signature made Tue Dec 15 10:28:48 2026 PST
+[GNUPG:] GOODSIG 1A5D6C4C7DB87C81 UEC Image Automatic Signing Key <cdimage@ubuntu.com>
+gpg: Good signature from "UEC Image Automatic Signing Key <cdimage@ubuntu.com>" [unknown]
+[GNUPG:] VALIDSIG D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 2026-12-15 1797359328 0 4 0 1 10 00 D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81
+
+$ grep noble-server-cloudimg-amd64.img SHA256SUMS
+8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757 *noble-server-cloudimg-amd64.img
+
+$ sha256sum noble-server-cloudimg-amd64.img
+8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757  noble-server-cloudimg-amd64.img

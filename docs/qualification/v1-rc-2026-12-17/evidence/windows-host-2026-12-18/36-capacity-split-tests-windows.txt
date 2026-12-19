@@ -1,0 +1,7 @@
+$ uv run --no-sync pytest tests/test_capacity_split.py -p no:cacheprovider -rfE
+        assert inproc["status"] == "passed"
+FAILED tests/test_capacity_split.py::test_worker_mini_case_matches_inprocess_oracle_and_isolation
+FAILED tests/test_capacity_split.py::test_worker_reply_validation_and_timeout_cleanup
+FAILED tests/test_capacity_split.py::test_worker_source_root_mismatch_fails_closed
+3 failed, 9 passed in 11.99s
+exit=1

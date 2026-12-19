@@ -1,0 +1,31 @@
+$ .venv/Scripts/python.exe scripts/qualify_sec_recovery.py --help
+usage: qualify_sec_recovery.py [-h]
+                               [--plan | --execute-authorized | --self-check | --worker | --verify | --verify-normal | --minimal-open | --retry]
+                               [--output OUTPUT]
+                               [--authorization AUTHORIZATION]
+
+Finite disposable recovery qualification; termination requires separate
+authorization. Plan and self-check never terminate a process. `--execute-
+authorized` (which kills synthetic qualification workers) additionally
+requires `--authorization FILE`, an external owner-signed `equitytrace-
+recovery-authorization-v1` document checked by
+`recovery_authorization.preflight` before the output directory is created or
+any worker is spawned; any problem exits 2. The pending-COMMIT arm is
+explicitly ambiguous; no native-COMMIT timing claim or automatic retry loop.
+
+options:
+  -h, --help            show this help message and exit
+  --plan
+  --execute-authorized
+  --self-check
+  --worker
+  --verify
+  --verify-normal
+  --minimal-open
+  --retry
+  --output OUTPUT
+  --authorization AUTHORIZATION
+                        external owner-signed equitytrace-recovery-
+                        authorization-v1 JSON (required for --execute-
+                        authorized)
+exit=0

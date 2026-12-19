@@ -1,0 +1,6 @@
+$ .venv/Scripts/python.exe scripts/qualify_sec_capacity.py --self-check --output <SCRATCH>\e4-selfcheck-20261218T214730Z
+{
+  "status": "controls_passed",
+  "output": "<SCRATCH>\\e4-selfcheck-20261218T214730Z"
+}
+exit=0
