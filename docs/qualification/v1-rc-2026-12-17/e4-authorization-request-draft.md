@@ -17,10 +17,10 @@ below. Approving this request does not authorize E5.
 | Pinned `uv.lock` / `pyproject.toml` objects | `436ef02aeccf86a68375085bf03aae5fad4bf86b` / `41beabe668ca6aee10870429e0f8d78cf2275cfd` |
 | `scripts/qualify_sec_capacity.py` sha256 | `7844d94d3c024b4a0e2c56cad02ef6007bb8abfd9caecf14c3bdd926e0893183` |
 | Evidence `package_id` | `review-snapshot-20261029T053350Z-v1` |
-| `snapshot_final_manifest_sha256` | `87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf` |
+| Expected published snapshot manifest pin (not an owner verification) | `87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf` |
 | `design_pin` | `92902bb5c04c34fe023da5c854f88bfe30a21e5b` |
-| Generated manifest sha256 at this commit | `<RECORDED_AT_GENERATION_AND_INDEPENDENTLY_APPROVED>` |
-| Guest | dedicated Hyper-V VM `et-e4-qual-01` created by `create-et-guest.ps1` (sha256 `92aac3d6…548a`) from the verified Ubuntu Server 24.04 LTS cloud image and NoCloud seed (`e4-package.md` §3.1.1); VM ID `<FROM_HOST_EVIDENCE>`; fixed 4096 MiB, Dynamic Memory off; zero swap verified in the guest; runs as `etqual` |
+| Guest | `et-e4-qual-01`; VM ID `f38bee3f-269c-4a43-8e89-41a9f8042555`; hardware UUID `de4491d2-c155-45c3-8918-678937d35de9`; machine-id `afe8605a94fd4b099f817d09dccf55fb`; fixed 4096 MiB, Dynamic Memory off; zero swap observed; run as `etqual` |
+| Reviewed pre-authorization baseline | `e4-package.md` §3; host recheck sha256 `eb5e5d943aa58286094672785127005e6f3b539b2fe5688d1e512328d4812804`; guest recheck sha256 `dc83972673a1c16f57fabbd957fcd0a78d39cf947391da93b4b79f5906a655c3`; no competing VM at 16:46:03–04 Pacific, 2026-12-18 |
 | Package identity | this directory at the reviewed pull-request head; `candidate-identity.json` sha256 as listed in [`SHA256SUMS`](SHA256SUMS) |
 
 ## Conditions that must all be met before signing
@@ -57,11 +57,13 @@ access, no spend, no merge, tag or release.
 
 ## Authorization document the owner would write (outside the checkout)
 
-The owner fills in only the `<…>` values, writes the file outside the
+The owner fills in the empty values, writes the file outside the
 repository checkout, and never commits it. `statement`, `production_sha`,
-`src_tree`, `evidence` and the order of `case_ids` must not be changed. The
+`src_tree`, the published evidence pins and the order of `case_ids` must not be changed. The
 code rejects placeholders: any of `<`, `>`, `OWNER`, `TODO`, `FILL` in
-`authorized_by`, `output_directory` or the guest text fields.
+`authorized_by`, `output_directory` or the guest text fields. The empty
+snapshot field must be filled by the owner with the verified value matching
+the published pin above. Empty fields make this example invalid for execution.
 
 ```json
 {
@@ -72,16 +74,16 @@ code rejects placeholders: any of `<`, `>`, `OWNER`, `TODO`, `FILL` in
   "src_tree": "6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876",
   "evidence": {
     "package_id": "review-snapshot-20261029T053350Z-v1",
-    "snapshot_final_manifest_sha256": "87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf",
+    "snapshot_final_manifest_sha256": "",
     "design_pin": "92902bb5c04c34fe023da5c854f88bfe30a21e5b"
   },
-  "output_directory": "<ABSOLUTE_NEW_DIRECTORY_IN_THE_GUEST_e.g._/home/etqual/et-runs/e4-capacity-run-01>",
+  "output_directory": "",
   "guest": {
     "system": "Linux",
     "machine": "x86_64",
     "memory_total_min_bytes": 3758096384,
     "memory_total_max_bytes": 4294967296,
-    "identifier": "<GUEST_/etc/machine-id_AS_OBSERVED_BY_read_guest_facts>"
+    "identifier": "afe8605a94fd4b099f817d09dccf55fb"
   },
   "case_ids": [
     "corpus-AAPL",
@@ -94,9 +96,9 @@ code rejects placeholders: any of `<`, `>`, `OWNER`, `TODO`, `FILL` in
     "joint-boundary",
     "text-concentration"
   ],
-  "authorized_by": "<NAME_AND_REFERENCE>",
-  "authorized_at": "<YYYY-MM-DDTHH:MM:SS+00:00>",
-  "expires_at": "<AT_MOST_7_DAYS_AFTER_authorized_at>"
+  "authorized_by": "",
+  "authorized_at": "",
+  "expires_at": ""
 }
 ```
 
@@ -104,6 +106,12 @@ code rejects placeholders: any of `<`, `>`, `OWNER`, `TODO`, `FILL` in
 host is AMD64). Otherwise the request is void and must be redrafted.
 
 ## Owner decision (to be completed by the owner only)
+
+| Owner-only record | Value |
+|---|---|
+| Verified private snapshot/package hashes and manifest review | |
+| Immediate pre-run capture reference | |
+| Signature / decision and date | |
 
 - [ ] Conditions 1–7 above are met (reviewer and links recorded).
 - [ ] I approve E4 for candidate commit `d3a7d0161b7f942477110925ce937dfa81ce34e2` and will write and sign the document above outside the repository.

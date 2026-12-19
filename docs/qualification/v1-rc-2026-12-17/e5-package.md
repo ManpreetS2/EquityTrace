@@ -164,6 +164,12 @@ no such procedure is specified or accepted by this package.
 
 ## 4. Refusal checks
 
+The reviewed pre-authorization guest and host baseline, its source hashes,
+and the 16:46:03–04 Pacific no-competing-VM observation are recorded in
+[`e4-package.md`](e4-package.md) §3. The owner must repeat the relevant
+identity, unprivileged-user and host checks immediately before E5; the
+baseline does not substitute for that capture.
+
 | # | Check | Who may run it | Status at `d3a7d01…` |
 |---|---|---|---|
 | R1 | `tests/test_sec_recovery_auth.py::test_real_cli_refuses_before_creating_output`: real CLI, no token, exit 2, output not created | anyone (the permitted non-owner evidence per #67) | **passed** on the Windows host ([`32`](evidence/windows-host-2026-12-18/32-e5-refusal-regression.txt)) |

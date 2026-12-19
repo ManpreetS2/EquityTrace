@@ -80,7 +80,7 @@ check_no_bytecode() { # usage: check_no_bytecode DIR...; run from the checkout r
   out="$(find "$@" \( -type d -name __pycache__ -o -type f -name '*.py[co]' \) -print 2>"$err")"
   rc=$?
   if [ "$rc" -ne 0 ] || [ -s "$err" ]; then
-    echo "SCAN-FAILED: find exit $rc"; cat "$err"; rm -f "$err"; return 2
+    echo "SCAN-FAILED: find reported errors (exit $rc)"; cat "$err"; rm -f "$err"; return 2
   fi
   rm -f "$err"
   if [ -n "$out" ]; then printf 'BYTECODE-PRESENT:\n%s\n' "$out"; return 1; fi
@@ -222,13 +222,33 @@ BIOSGUID `DE4491D2-C155-45C3-8918-678937D35DE9`, matching the guest SMBIOS
 UUID, and machine-id `afe8605a94fd4b099f817d09dccf55fb`. The creation-time
 host record `C:\Users\sh1ft\.t3\ops\et-guest\host-evidence-20261218-153720.txt`
 shows fixed 4294967296-byte memory, Dynamic Memory off, Gen 2 and a parentless
-VHDX. It also shows `OpenUltron-Eval` running, so the no-other-running-VM
-condition is **not established**. Guest preparation transcripts under
+VHDX. It also shows `OpenUltron-Eval` running at that earlier time. Guest preparation transcripts under
 `C:\Users\sh1ft\.t3\ops\et-verify\guest\2026-12-18-preparation\et-verify-transcripts`
 record Ubuntu 24.04.5 x86-64, 4104736768 bytes observed memory, zero swap,
-UID 1000 and normal controls. These records do not replace the full baseline
-and recaptures below; guest regression runs remain pending. Neither authorized
+UID 1000 and normal controls. The subsequent pre-authorization baseline below
+records that no competing VM was running. Full checklist evidence and the
+recaptures below remain required; guest regression runs remain pending. Neither authorized
 qualification has been run.
+
+**Reviewed pre-authorization baseline (2026-12-18).** At 16:46:03–04
+Pacific (UTC−08:00), the host recheck recorded `et-e4-qual-01` running and
+`OpenUltron-Eval` off, with no competing running VMs. The handoff records that
+the latter was checkpointed and shut down gracefully; that checkpoint belongs
+to the other VM, not the qualification VM. M4's no-other-running-VM condition
+was satisfied **at this baseline time only**. The qualification VM had no
+snapshots in the recheck. The 16:29:48 Pacific guest record reports the same
+machine-id and SMBIOS UUID, zero swap and user `etqual`. The baseline sources
+and their SHA-256 hashes are:
+
+| Source in `C:\Users\sh1ft\.t3\ops\et-guest` | SHA-256 |
+|---|---|
+| `handoff-20261218-164540.log` | `3d763bb87bd117248880b77132d606641ed5ef4fe368bd39a25706e8ae8e52b6` |
+| `host-evidence-recheck-20261218-164540.txt` | `eb5e5d943aa58286094672785127005e6f3b539b2fe5688d1e512328d4812804` |
+| `guest-recheck-20261218-162933.txt` | `dc83972673a1c16f57fabbd957fcd0a78d39cf947391da93b4b79f5906a655c3` |
+
+These records do not include all §3.2–§3.3 checklist outputs (including WSL
+and Docker status). They do not replace the full baseline checks, the owner's
+immediate pre-run host and guest recaptures, or the post-run host capture.
 
 ### 3.1 Expected configuration
 
@@ -439,7 +459,7 @@ step, and the run must not start until every step is done and recorded.
 | M1 | Owner authentication and decision | `authorized_by` only has to be non-empty and not a placeholder (`scripts/capacity_execute.py:226-227`) | **Owner**, before the run: personally records the E4 decision on #59, naming the candidate commit and the sha256 of the authorization file. **Operator**, immediately before step 5: `sha256sum <authorization>` must equal the recorded value; otherwise abort | decision link and sha256 in the run notes; after the run, `sha256sum <output>/authorization.json` equals it |
 | M2 | Observed guest identity | `guest.identifier` is compared only when an identifier was observed (`:156-163`). Otherwise the run records `owner_attested` (`:402-404`), and the probe falls back to the hostname if `/etc/machine-id` is missing (`:105-111`). Hyper-V configuration is not visible to it at all | **Operator**, immediately before step 5: `/etc/machine-id` exists; `read_guest_facts()` `observed_identifier` equals it and equals `guest.identifier`; host evidence (§3.2) from the same session shows the same VM ID, and its BIOSGUID corresponds to the guest SMBIOS UUID. A missing or different observed identifier aborts the run. An `owner_attested` result is never acceptable | §3.2 and §3.3 transcripts; `execution.json` `identifier_verification` = `observed` |
 | M3 | Unprivileged execution inside the dedicated guest | no check of the effective user or of the VM | **Operator**, immediately before step 5: `id -u` ≠ 0; `test -z "${SUDO_USER:-}"`; `systemd-detect-virt` = `microsoft` | transcript |
-| M4 | Fixed 4096 MiB, Dynamic Memory off, no competing load | the harness sees only guest memory and swap | **Owner**, baseline and immediately before and after the run: §3.2. Stop or account for `OpenUltron-Eval` under owner control; the required record must show **no other VM running**. If it remains running, abort; accounting for it alone is insufficient | §3.2 transcripts and owner record |
+| M4 | Fixed 4096 MiB, Dynamic Memory off, no competing load | the harness sees only guest memory and swap | **Owner**, baseline and immediately before and after the run: §3.2. At 16:46:03–04 Pacific the no-other-running-VM condition was met; recheck immediately before and after the run. The required record must show **no other VM running**; if any is running, abort, and accounting for it alone is insufficient | §3.2 transcripts and owner record |
 | M5 | Single use | the preflight refuses an output path that already exists (`:296`), but cannot detect a second run if that path was removed | **Operator**: never delete, rename or reuse an output directory. After the run, archive the output directory and the authorization file outside the guest, with their sha256. A second run always needs a new authorization naming a new directory. **Reviewer**: confirms there is exactly one output directory for that authorization sha256 | archive listing with sha256 |
 
 Stronger technical enforcement would be a candidate code change needing
@@ -464,8 +484,8 @@ apply unchanged.
 | Generated manifest at `d3a7d01…` | Not produced | §5 step 4; diff limited to `/code/head` and `/code/production/head` |
 | Independent manifest checker output and its sha256 | Not produced | §4 item 3 |
 | Independent acceptance of the manifests and oracles at `d3a7d01…` | Not given | §4 item 4 |
-| Hyper-V host evidence | Creation-time record shows the guest and another running VM; it does not satisfy §3.2 | Independent baseline review before authorization; full recapture immediately before and after the run |
-| Guest-observed evidence | Preparation transcripts record the guest facts above, pending independent review | §3.3 baseline before authorization and recapture immediately before the run on the same boot |
+| Hyper-V host evidence | Reviewed baseline at 16:46:03–04 Pacific shows no other VM running; it does not contain all §3.2 checklist outputs | Complete baseline checklist before authorization; full recapture immediately before and after the run |
+| Guest-observed evidence | Reviewed 16:29:48 Pacific baseline records identity and zero swap; not all §3.3 outputs are in that record | Complete §3.3 baseline before authorization and recapture immediately before the run on the same boot |
 
 ## 5. Commands and expected outputs (inside the guest)
 

@@ -147,8 +147,8 @@ no effect on any gate.
   writes those, outside the repository, after independent review.
 - Creating, starting or modifying any VM, or rebooting the host, other than
   as the owner's own steps. The Hyper-V role is installed and running. Per the
-  owner decision of 2026-12-18 on #66, guest creation is approved for
-  preparation was performed by the owner using `create-et-guest.ps1`; the
+  owner decision of 2026-12-18 on #66, guest creation for preparation was
+  performed by the owner using `create-et-guest.ps1`; the
   existing guest is resumed as described in `e4-package.md` §3.1.1.
 - Terminating any process. E5's scope is limited to the disposable synthetic
   worker processes that the harness itself spawns inside the isolated guest.
