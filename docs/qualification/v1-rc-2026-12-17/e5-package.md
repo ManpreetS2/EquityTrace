@@ -73,7 +73,7 @@ time and are not re-hashed at run time, so use a `.venv` created fresh for
 this checkout. Stronger technical enforcement would be a candidate code change
 needing separate review and refreshed exact-SHA evidence.
 
-**Ordering.** The qualification checkout (`~/et-e5`) is used only for §5
+**Ordering.** The qualification checkout (`~/et-e5-run`) is used only for §5
 steps 1, 2 and 4. Regression tests (step 3) run in a separate clone.
 
 ## 2. Frozen cases
@@ -153,54 +153,14 @@ start and exit between two snapshots, and an unrelated exit cannot be
 attributed to the harness from snapshots. The listings are therefore not
 evidence for or against any claim about which processes ended.
 
-### 3.1 Optional continuous process-event evidence
+### 3.1 Limits of process evidence
 
-This package makes no claim about every process termination in the guest. If
-the owner wants such a claim, for example that nothing other than the six
-workers was sent a terminating signal during the run, the following becomes a
-precondition of the run and its criteria become PASS criteria. The owner
-decides this when approving the request.
-
-Setup, by the owner, before step 4. `sudo` is used for this setup only,
-outside the qualification command; the package install needs the network
-once and costs nothing:
-
-```bash
-sudo apt-get install -y auditd
-sudo systemctl enable --now auditd
-sudo auditctl -a always,exit -F arch=b64 -S kill,tkill,tgkill,pidfd_send_signal -k et-e5-signal
-sudo auditctl -l | grep et-e5-signal                   # expected: the rule above
-date -u +%Y-%m-%dT%H:%M:%SZ > ~/e5-window-start.txt    # immediately before step 4
-```
-
-This records every signal sent through those system calls by any process in
-the guest, with the sender's pid and executable, the target pid (`a0`, in
-hexadecimal in the raw record) and the signal (`a1`). Signals sent by the
-kernel itself, such as the out-of-memory killer, are not system calls, so the
-kernel log covers them instead.
-
-After step 4:
-
-```bash
-date -u +%Y-%m-%dT%H:%M:%SZ > ~/e5-window-end.txt
-sudo ausearch -k et-e5-signal -i > ~/e5-audit-signals.txt   # the rule exists only around the run
-journalctl -k --since "$(cat ~/e5-window-start.txt)" --until "$(cat ~/e5-window-end.txt)" > ~/e5-kernel-log.txt
-sudo auditctl -d always,exit -F arch=b64 -S kill,tkill,tgkill,pidfd_send_signal -k et-e5-signal
-```
-
-Criteria, when this option is used:
-
-- the six `termination.json` pids each appear as the target of exactly one
-  `kill` record with signal `SIGKILL`. All six records come from a single
-  sender pid (the harness) whose `exe` is the interpreter recorded under
-  §1.1, and whose parent is the operator's shell;
-- no record from the harness or any of its children targets any other pid;
-- every other record in the window comes from a process outside the harness
-  and is listed and explained by the reviewer;
-- `e5-kernel-log.txt` shows no out-of-memory kill during the window.
-
-Stopping a user-space process-exit tracer would itself require signalling it,
-which is why the daemon-based audit rule is preferred here.
+This package makes no claim about every process exit or signal in the guest.
+The direct-child code path and per-case receipts support the bounded-target
+claim above. Before/after listings are context only. A broader claim would
+require a separately reviewed, continuous, loss-aware process-event collection
+and analysis covering the applicable signal mechanisms and process exits;
+no such procedure is specified or accepted by this package.
 
 ## 4. Refusal checks
 
@@ -245,7 +205,7 @@ separately signed authorization.
 **Step 1 — exact checkout (LF), new directory.**
 
 ```bash
-git clone https://github.com/ManpreetS2/EquityTrace ~/et-e5 && cd ~/et-e5
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e5-run && cd ~/et-e5-run
 git config --get core.autocrlf || true                 # expected: no output (or "false"/"input")
 git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
 test "$(git rev-parse HEAD)" = d3a7d0161b7f942477110925ce937dfa81ce34e2 && echo HEAD-OK
@@ -301,18 +261,17 @@ check_no_bytecode src scripts tests .venv && fresh_pycache && uv run --no-sync p
 check_no_bytecode src scripts tests .venv \
   || echo "STOP: regression tests did not complete or did not pass"
 # expected: 86 passed; no "STOP" line
-cd ~/et-e5
+cd ~/et-e5-run
 ```
 
-Optionally, the owner may run R4 here, in the regression clone and after
-`fresh_pycache`, never in the qualification checkout.
+Optionally, the owner may return to the regression clone and run R4 after a
+successful bytecode scan and `fresh_pycache`, never in the qualification checkout.
 
 **Step 4 — authorized crash execution (owner only, only with a valid signed
 authorization).** As documented in
 `docs/verification/v1-e5-authorization-package.md` §3. Before invoking it,
 record a process listing for context only (§3):
-`ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-before.txt`. If §3.1 is in force,
-start its audit rule first.
+`ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-before.txt`.
 
 ```bash
 if check_no_bytecode src scripts tests .venv && fresh_pycache; then
@@ -354,7 +313,7 @@ accepts the evidence:
   immediately before and after the run (`post-run scan exit=0`). The run's
   `PYTHONPYCACHEPREFIX` is still absent, and the interpreter identity is
   recorded;
-- if the owner put §3.1 in force, every §3.1 criterion holds.
+- the evidence is interpreted within the limits in §3.1.
 
 The `ps` listings are context only and are not a PASS criterion. The
 bounded-target result rests on the reviewed direct-child path
@@ -405,5 +364,4 @@ The complete output directory: `authorization.json`, `environment.json`,
 `commit_call_pending.json`, `commit_ack.json`, `termination.json`,
 `expected.json`, `verified.json`, `retries.json`, the logs and
 `synthetic.duckdb`. Also the step 1–3 transcripts, the before/after process
-listings (context only), and, if §3.1 was in force, `e5-window-start.txt`,
-`e5-window-end.txt`, `e5-audit-signals.txt` and `e5-kernel-log.txt`.
+listings (context only).
