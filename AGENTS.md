@@ -10,4 +10,4 @@ This short file exists so agents can start tasks on `main`. The full operating a
 - Stay inside the task. If the task is unclear or out of scope, stop and say why.
 
 ## Verify
-`uv run pytest -q`. Four tests may fail only on Windows for known reasons; report new failures, do not hide them.
+`uv run pytest -q`. Some tests may already fail on a clean checkout; report exactly which failures are new, do not hide any.
