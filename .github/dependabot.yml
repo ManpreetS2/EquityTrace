@@ -17,3 +17,12 @@ updates:
       python:
         patterns:
           - "*"
+    # Held until after the v1 release: these change research results or the
+    # E4 memory profile, so they need their own reviewed upgrade, not a bundle.
+    # Security updates still arrive for them as separate PRs.
+    ignore:
+      - dependency-name: skfolio # pinned exactly in pyproject.toml
+      - dependency-name: duckdb
+        update-types: ["version-update:semver-major"]
+      - dependency-name: polars
+        update-types: ["version-update:semver-major"]
