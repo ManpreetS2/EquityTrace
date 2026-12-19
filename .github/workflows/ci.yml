@@ -55,6 +55,33 @@ jobs:
           # Tests use fixtures + mock transport; no live SEC access.
           EQUITYTRACE_SEC_EMAIL: ci@example.com
 
+  windows-tests:
+    # The owner's agent lane runs the suite on Windows; catch Windows-only failures
+    # (console width, missing time.tzset, path separators) before they reach it.
+    name: windows-tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --all-groups --locked
+
+      - name: Pytest
+        run: uv run --all-groups pytest -q
+        env:
+          EQUITYTRACE_SEC_EMAIL: ci@example.com
+
   package-smoke:
     name: package-smoke
     runs-on: ubuntu-latest
