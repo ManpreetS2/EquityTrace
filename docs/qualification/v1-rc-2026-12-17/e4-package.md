@@ -53,24 +53,51 @@ module was compiled from the pinned source bytes:
 
 **Control: required for every Python invocation in this package**, including
 probes, the installation control and regression tests. Define the two
-functions below once per shell. Call `fresh_pycache` immediately before each
-command, and `check_no_bytecode` before and after each qualification
-invocation.
+functions below once per `bash` shell. Every dependent command is chained to
+them with `&&` (or placed inside an `if`), so a failed check stops the chain.
+Do not separate them with newlines or `;`. A function that returns non-zero
+means **stop**: record its output and do not run the dependent command.
 
 ```bash
-fresh_pycache() {           # new private prefix that does not exist yet, plus no writes
-  ET_PYC_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/et-pyc.XXXXXXXX")" || return 1   # created mode 0700
-  export PYTHONPYCACHEPREFIX="$ET_PYC_PARENT/prefix"
+fresh_pycache() {     # new private prefix that does not exist yet, plus no bytecode writes
+  local parent
+  parent="$(mktemp -d "${TMPDIR:-/tmp}/et-pyc.XXXXXXXX")" || { echo "PYCACHE-FAILED: mktemp"; return 2; }
+  export PYTHONPYCACHEPREFIX="$parent/prefix"
   export PYTHONDONTWRITEBYTECODE=1
   unset UV_COMPILE_BYTECODE
-  test ! -e "$PYTHONPYCACHEPREFIX" && echo "PYTHONPYCACHEPREFIX=$PYTHONPYCACHEPREFIX (absent)"
+  if [ -e "$PYTHONPYCACHEPREFIX" ]; then echo "PYCACHE-FAILED: prefix exists"; return 2; fi
+  echo "PYCACHE-OK: $PYTHONPYCACHEPREFIX (absent)"
 }
-check_no_bytecode() {       # run from the checkout root; lists offenders and fails if any exist
-  found="$(find src scripts tests .venv \( -type d -name __pycache__ -o -type f -name '*.py[co]' \) -print 2>/dev/null)"
-  if [ -n "$found" ]; then printf 'BYTECODE PRESENT:\n%s\n' "$found"; return 1; fi
-  echo "NO-BYTECODE under src scripts tests .venv"
+check_no_bytecode() { # usage: check_no_bytecode DIR...; run from the checkout root
+  # Exit 0 only after a complete scan of every named directory found nothing.
+  # Exit 1: bytecode found. Exit 2: scan incomplete (missing directory, traversal error).
+  local d err out rc
+  [ "$#" -gt 0 ] || { echo "SCAN-FAILED: no directories named"; return 2; }
+  for d in "$@"; do
+    [ -d "$d" ] || { echo "SCAN-FAILED: missing directory $d"; return 2; }
+  done
+  err="$(mktemp)" || { echo "SCAN-FAILED: mktemp"; return 2; }
+  out="$(find "$@" \( -type d -name __pycache__ -o -type f -name '*.py[co]' \) -print 2>"$err")"
+  rc=$?
+  if [ "$rc" -ne 0 ] || [ -s "$err" ]; then
+    echo "SCAN-FAILED: find exit $rc"; cat "$err"; rm -f "$err"; return 2
+  fi
+  rm -f "$err"
+  if [ -n "$out" ]; then printf 'BYTECODE-PRESENT:\n%s\n' "$out"; return 1; fi
+  echo "NO-BYTECODE: complete scan of $*"
 }
 ```
+
+**Directories required at each stage.** The check names its directories
+explicitly, and every named directory must exist:
+
+- before `uv sync` (fresh clone): `check_no_bytecode src scripts tests`;
+- after `uv sync` and before and after every qualification invocation:
+  `check_no_bytecode src scripts tests .venv`.
+
+A missing directory, an unreadable subtree, or any `find` error output is an
+incomplete scan (exit 2), never success. The error output is printed and must
+be kept with the transcript.
 
 `PYTHONPYCACHEPREFIX` is not on the forbidden-environment list of either
 preflight, so setting it does not cause a refusal. Commands that start with
@@ -335,7 +362,7 @@ and, from the qualification checkout after §5 step 2, the probe the harness
 itself uses (with the §1.1 control):
 
 ```bash
-fresh_pycache
+check_no_bytecode src scripts tests .venv && fresh_pycache && \
 env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX="$PYTHONPYCACHEPREFIX" .venv/bin/python -c \
   'import sys, json; sys.path.insert(0, "scripts"); from capacity_execute import read_guest_facts; print(json.dumps(read_guest_facts(), indent=2))'
 ```
@@ -442,37 +469,43 @@ fail-closed behaviour (recorded in
 That directory does not affect the production pin.
 
 ```bash
-# define fresh_pycache and check_no_bytecode from §1.1 in this shell first
-check_no_bytecode                                      # expected: NO-BYTECODE (fresh clone)
-mkdir -p ~/.cache/uv
-fresh_pycache
+# define fresh_pycache and check_no_bytecode from §1.1 in this bash shell first
+mkdir -p ~/.cache/uv && \
+check_no_bytecode src scripts tests && fresh_pycache && \
 python3 scripts/verify_fresh_environment.py --validate-only \
   --output "$HOME/et-fresh-env-$(date -u +%Y%m%dT%H%M%SZ)" \
-  --expected-sha d3a7d0161b7f942477110925ce937dfa81ce34e2 --cache "$HOME/.cache/uv"
-# expected: "preflight accepted; no environment created", exit 0, output not created
-fresh_pycache; uv lock --check --offline               # expected: exit 0 ("Resolved 81 packages")
-fresh_pycache; uv sync --all-groups --no-editable --locked   # expected: exit 0
-check_no_bytecode                                      # expected: NO-BYTECODE (including .venv)
-readlink -f .venv/bin/python; sha256sum "$(readlink -f .venv/bin/python)"; .venv/bin/python -VV   # record
+  --expected-sha d3a7d0161b7f942477110925ce937dfa81ce34e2 --cache "$HOME/.cache/uv" && \
+fresh_pycache && uv lock --check --offline && \
+fresh_pycache && uv sync --all-groups --no-editable --locked && \
+check_no_bytecode src scripts tests .venv && \
+readlink -f .venv/bin/python && sha256sum "$(readlink -f .venv/bin/python)" && fresh_pycache && .venv/bin/python -VV \
+  || echo "STOP: step 2 did not complete; see the output above"
+# expected, in order: NO-BYTECODE (src scripts tests); PYCACHE-OK; "preflight accepted; no environment
+# created"; PYCACHE-OK; "Resolved 81 packages"; PYCACHE-OK; sync output; NO-BYTECODE (… .venv);
+# interpreter path, sha256 and version (record them). No "STOP" line.
 ```
 
 **Step 3 — normal-only checks (no capacity run, no termination).**
 
 ```bash
-fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --plan
-fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --self-check \
-  --output "$HOME/et-e4-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)"
-check_no_bytecode                                      # expected: NO-BYTECODE
+check_no_bytecode src scripts tests .venv && fresh_pycache && \
+.venv/bin/python scripts/qualify_sec_capacity.py --plan && \
+fresh_pycache && .venv/bin/python scripts/qualify_sec_capacity.py --self-check \
+  --output "$HOME/et-e4-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)" && \
+check_no_bytecode src scripts tests .venv \
+  || echo "STOP: step 3 did not complete; see the output above"
 ```
 
 Regression tests, in a **separate** clone so that nothing outside the
 qualification sequence runs in `~/et-e4`:
 
 ```bash
-git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4-regress && cd ~/et-e4-regress
-git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
-fresh_pycache; uv sync --all-groups --no-editable --locked
-fresh_pycache; uv run --no-sync pytest -p no:cacheprovider tests/test_capacity_split.py tests/test_capacity_adapter.py tests/test_e4_authorization_package.py
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4-regress && cd ~/et-e4-regress && \
+git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2 && \
+check_no_bytecode src scripts tests && fresh_pycache && uv sync --all-groups --no-editable --locked && \
+check_no_bytecode src scripts tests .venv && fresh_pycache && uv run --no-sync pytest -p no:cacheprovider tests/test_capacity_split.py tests/test_capacity_adapter.py tests/test_e4_authorization_package.py && \
+check_no_bytecode src scripts tests .venv \
+  || echo "STOP: regression tests did not complete or did not pass"
 cd ~/et-e4
 ```
 
@@ -500,15 +533,18 @@ data or newly fetched provider data.
 
 ```bash
 R=/home/etqual/et-private/review-snapshot-20261029T053350Z-v1; S=/home/etqual/et-private/snapshot-20261029T053350Z
-(cd "$R" && sha256sum -c SHA256SUMS)                  # expected: 11 lines "OK"
-sha256sum "$S/FINAL-SHA256SUMS.json"                   # expected: 87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf
-fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --verify-evidence --review "$R" --snapshot "$S"
-# expected: "verified": {"manifest_entries": 75, "responses": 24}, exit 0
 M="$HOME/et-e4-manifests-$(date -u +%Y%m%dT%H%M%SZ)"
-fresh_pycache; .venv/bin/python scripts/qualify_sec_capacity.py --generate-manifests --review "$R" --snapshot "$S" --output "$M"
-# expected: {"all_totals_match": true, ...}, exit 0
-sha256sum "$M/generated-manifest.json"                 # record; reviewed under §4 item 3
-check_no_bytecode                                      # expected: NO-BYTECODE
+(cd "$R" && sha256sum -c SHA256SUMS) && \
+echo "87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf  $S/FINAL-SHA256SUMS.json" | sha256sum -c - && \
+check_no_bytecode src scripts tests .venv && fresh_pycache && \
+.venv/bin/python scripts/qualify_sec_capacity.py --verify-evidence --review "$R" --snapshot "$S" && \
+fresh_pycache && .venv/bin/python scripts/qualify_sec_capacity.py --generate-manifests --review "$R" --snapshot "$S" --output "$M" && \
+sha256sum "$M/generated-manifest.json" && \
+check_no_bytecode src scripts tests .venv \
+  || echo "STOP: step 4 did not complete; see the output above"
+# expected: 11 lines "OK"; FINAL-SHA256SUMS.json "OK"; NO-BYTECODE; PYCACHE-OK;
+# "verified": {"manifest_entries": 75, "responses": 24}; PYCACHE-OK; {"all_totals_match": true, ...};
+# the manifest sha256 (record it; reviewed under §4 item 3); NO-BYTECODE. No "STOP" line.
 ```
 
 **Step 5 — authorized execution (owner only, only with a valid signed
@@ -516,17 +552,19 @@ authorization).** As documented in
 `docs/verification/v1-e4-authorization-package.md` §3:
 
 ```bash
-check_no_bytecode                                      # must print NO-BYTECODE, otherwise abort
-fresh_pycache
-env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX="$PYTHONPYCACHEPREFIX" \
-  .venv/bin/python scripts/qualify_sec_capacity.py \
-  --execute-authorized \
-  --review "$R" --snapshot "$S" \
-  --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
-  --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT>
-echo "exit=$?"
-check_no_bytecode                                      # must still print NO-BYTECODE
-test ! -e "$PYTHONPYCACHEPREFIX" && echo "prefix still absent"   # expected: nothing was written
+if check_no_bytecode src scripts tests .venv && fresh_pycache; then
+  env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX="$PYTHONPYCACHEPREFIX" \
+    .venv/bin/python scripts/qualify_sec_capacity.py \
+    --execute-authorized \
+    --review "$R" --snapshot "$S" \
+    --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
+    --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT>
+  echo "exit=$?"
+  check_no_bytecode src scripts tests .venv; echo "post-run scan exit=$?"   # must be 0
+  if [ -e "$PYTHONPYCACHEPREFIX" ]; then echo "PREFIX-WRITTEN"; else echo "prefix still absent"; fi
+else
+  echo "STOP: bytecode precondition failed; step 5 was NOT invoked"
+fi
 ```
 
 ## 6. Pass / fail criteria for the authorized run
@@ -549,9 +587,11 @@ accepts the evidence:
 - the §4.1 checklist records M1–M5 as done, and there is exactly one output
   directory for this authorization;
 - `(cd <output> && sha256sum -c SHA256SUMS)` reports every file `OK`;
-- `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
-  run, the run's `PYTHONPYCACHEPREFIX` was absent before and is still absent
-  afterwards, and the interpreter identity (§1.1 gap 2) is recorded;
+- `check_no_bytecode src scripts tests .venv` exited 0 with
+  `NO-BYTECODE: complete scan of src scripts tests .venv` immediately before
+  and after the run (`post-run scan exit=0`). The run's `PYTHONPYCACHEPREFIX`
+  was absent before and is still absent afterwards, and the interpreter
+  identity (§1.1 gap 2) is recorded;
 - host evidence (§3.2) taken after the run still meets every criterion, and
   no checkpoint, pause, save or host sleep happened during the run.
 
@@ -580,9 +620,9 @@ Stop **before** invoking step 5 if any of these is true:
 
 - any §3.2 or §3.3 criterion fails, or the evidence is missing;
 - `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or the LF digests in step 1 differ;
-- `check_no_bytecode` reports any `__pycache__` or `.pyc` under `src`,
-  `scripts`, `tests` or `.venv`, or the qualification checkout was used for
-  any command outside §5;
+- `check_no_bytecode src scripts tests .venv` returns non-zero (bytecode
+  found, a directory missing, or the scan incomplete), `fresh_pycache` fails,
+  or the qualification checkout was used for any command outside §5;
 - `--verify-evidence`, `--generate-manifests`, the independent checker, or any
   required review or approval is missing, failed, or bound to another commit;
 - the authorization is expired, not yet valid, has a window longer than 7 days,

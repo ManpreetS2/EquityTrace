@@ -52,7 +52,11 @@ functions defined in [`e4-package.md`](e4-package.md) §1.1: a new private
 `PYTHONDONTWRITEBYTECODE=1`, immediately before each command, and an absence
 check for `__pycache__`/`.pyc` under `src`, `scripts`, `tests` and `.venv`
 before and after each qualification invocation. `PYTHONPYCACHEPREFIX` is not
-on the preflight's forbidden-environment list.
+on the preflight's forbidden-environment list. The check names its
+directories explicitly, and every named directory must exist. A missing
+directory or a traversal error is an incomplete scan (exit 2), never success.
+Each dependent command is chained with `&&` or placed inside an `if`, so a
+failed check stops it.
 
 **Coverage.** The E5 harness starts every child (`--worker`, `--verify`,
 `--minimal-open`, `--retry`) as `[sys.executable, SCRIPT, …]` without `-I`
@@ -248,22 +252,25 @@ test "$(git rev-parse HEAD)" = d3a7d0161b7f942477110925ce937dfa81ce34e2 && echo 
 git status --porcelain --untracked-files=all          # expected: empty
 sha256sum scripts/qualify_sec_recovery.py              # expected: 5e1f071a0427011fca0285b014cc1fec1387b3dc0d74d9f4f9fbe189cef0da62
 id -u                                                  # expected: not 0
-# define fresh_pycache and check_no_bytecode (e4-package.md §1.1) in this shell
-check_no_bytecode                                      # expected: NO-BYTECODE (fresh clone)
-fresh_pycache; uv lock --check --offline
-fresh_pycache; uv sync --all-groups --no-editable --locked
-check_no_bytecode                                      # expected: NO-BYTECODE (including .venv)
-readlink -f .venv/bin/python; sha256sum "$(readlink -f .venv/bin/python)"; .venv/bin/python -VV   # record
+# define fresh_pycache and check_no_bytecode (e4-package.md §1.1) in this bash shell
+check_no_bytecode src scripts tests && \
+fresh_pycache && uv lock --check --offline && \
+fresh_pycache && uv sync --all-groups --no-editable --locked && \
+check_no_bytecode src scripts tests .venv && \
+readlink -f .venv/bin/python && sha256sum "$(readlink -f .venv/bin/python)" && fresh_pycache && .venv/bin/python -VV \
+  || echo "STOP: step 1 did not complete; see the output above"
 env | grep -E '^(EQUITYTRACE_|FILINGEDGE_|PYTHONPATH=|PYTHONHOME=|PYTHONSTARTUP=|PYTHONINSPECT=)' || echo ENV-OK
 ```
 
 **Step 2 — plan and normal-only self-check.**
 
 ```bash
-fresh_pycache; .venv/bin/python scripts/qualify_sec_recovery.py --plan
-fresh_pycache; .venv/bin/python scripts/qualify_sec_recovery.py --self-check \
-  --output "$HOME/et-e5-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)"
-check_no_bytecode                                      # expected: NO-BYTECODE
+check_no_bytecode src scripts tests .venv && fresh_pycache && \
+.venv/bin/python scripts/qualify_sec_recovery.py --plan && \
+fresh_pycache && .venv/bin/python scripts/qualify_sec_recovery.py --self-check \
+  --output "$HOME/et-e5-selfcheck-$(date -u +%Y%m%dT%H%M%SZ)" && \
+check_no_bytecode src scripts tests .venv \
+  || echo "STOP: step 2 did not complete; see the output above"
 ```
 
 Expected:
@@ -287,11 +294,13 @@ Expected:
 **Step 3 — offline regression in the guest, in a separate clone.**
 
 ```bash
-git clone https://github.com/ManpreetS2/EquityTrace ~/et-e5-regress && cd ~/et-e5-regress
-git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
-fresh_pycache; uv sync --all-groups --no-editable --locked
-fresh_pycache; uv run --no-sync pytest -p no:cacheprovider tests/test_sec_recovery_harness.py tests/test_sec_recovery_auth.py
-# expected: 86 passed
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e5-regress && cd ~/et-e5-regress && \
+git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2 && \
+check_no_bytecode src scripts tests && fresh_pycache && uv sync --all-groups --no-editable --locked && \
+check_no_bytecode src scripts tests .venv && fresh_pycache && uv run --no-sync pytest -p no:cacheprovider tests/test_sec_recovery_harness.py tests/test_sec_recovery_auth.py && \
+check_no_bytecode src scripts tests .venv \
+  || echo "STOP: regression tests did not complete or did not pass"
+# expected: 86 passed; no "STOP" line
 cd ~/et-e5
 ```
 
@@ -306,15 +315,17 @@ record a process listing for context only (§3):
 start its audit rule first.
 
 ```bash
-check_no_bytecode                                      # must print NO-BYTECODE, otherwise abort
-fresh_pycache
-.venv/bin/python scripts/qualify_sec_recovery.py \
-  --execute-authorized \
-  --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
-  --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT_AND_OUTPUT>
-echo "exit=$?"
-check_no_bytecode                                      # must still print NO-BYTECODE
-test ! -e "$PYTHONPYCACHEPREFIX" && echo "prefix still absent"
+if check_no_bytecode src scripts tests .venv && fresh_pycache; then
+  .venv/bin/python scripts/qualify_sec_recovery.py \
+    --execute-authorized \
+    --output <ABSOLUTE_NEW_OUTPUT_DIRECTORY_NAMED_IN_THE_AUTHORIZATION> \
+    --authorization <ABSOLUTE_PATH_OF_THE_SIGNED_AUTHORIZATION_OUTSIDE_THE_CHECKOUT_AND_OUTPUT>
+  echo "exit=$?"
+  check_no_bytecode src scripts tests .venv; echo "post-run scan exit=$?"   # must be 0
+  if [ -e "$PYTHONPYCACHEPREFIX" ]; then echo "PREFIX-WRITTEN"; else echo "prefix still absent"; fi
+else
+  echo "STOP: bytecode precondition failed; step 4 was NOT invoked"
+fi
 ps -eo pid,ppid,user,lstart,cmd > ~/e5-ps-after.txt   # context only, not a criterion
 ```
 
@@ -339,9 +350,10 @@ accepts the evidence:
   sha256 equals the value the owner recorded on #60 (§4.1 M1);
 - the §4.1 checklist records M1–M5 as done immediately before the run, and
   there is exactly one output directory for this authorization;
-- `check_no_bytecode` printed `NO-BYTECODE` immediately before and after the
-  run, the run's `PYTHONPYCACHEPREFIX` is still absent, and the interpreter
-  identity is recorded;
+- `check_no_bytecode src scripts tests .venv` exited 0 with a complete scan
+  immediately before and after the run (`post-run scan exit=0`). The run's
+  `PYTHONPYCACHEPREFIX` is still absent, and the interpreter identity is
+  recorded;
 - if the owner put §3.1 in force, every §3.1 criterion holds.
 
 The `ps` listings are context only and are not a PASS criterion. The
@@ -367,8 +379,10 @@ Stop **before** step 4 if any of these is true:
 
 - the run would happen outside the dedicated disposable guest, as root, or with `sudo`;
 - `git rev-parse HEAD` ≠ `d3a7d01…`, the tree is dirty, or `sha256sum scripts/qualify_sec_recovery.py` ≠ `5e1f071a…`;
-- `check_no_bytecode` reports any `__pycache__` or `.pyc`, or the
-  qualification checkout was used for any command outside §5 steps 1, 2 and 4;
+- `check_no_bytecode src scripts tests .venv` returns non-zero (bytecode
+  found, a directory missing, or the scan incomplete), `fresh_pycache` fails,
+  or the qualification checkout was used for any command outside §5 steps 1, 2
+  and 4;
 - any manual condition M1–M5 (§4.1) has not been checked and recorded
   immediately before the invocation;
 - step 2 or 3 deviates from the expected output;
