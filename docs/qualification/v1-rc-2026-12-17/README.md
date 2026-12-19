@@ -148,8 +148,8 @@ no effect on any gate.
 - Creating, starting or modifying any VM, or rebooting the host, other than
   as the owner's own steps. The Hyper-V role is installed and running. Per the
   owner decision of 2026-12-18 on #66, guest creation is approved for
-  preparation and is performed by the owner, who runs `create-et-guest.ps1`
-  (`e4-package.md` §3.1.1).
+  preparation was performed by the owner using `create-et-guest.ps1`; the
+  existing guest is resumed as described in `e4-package.md` §3.1.1.
 - Terminating any process. E5's scope is limited to the disposable synthetic
   worker processes that the harness itself spawns inside the isolated guest.
 - Changing the frozen candidate, any pinned production path, or any gate,

@@ -142,7 +142,7 @@ Closing gap 1 or 2 technically, for example by giving the worker an explicit
 `-X pycache_prefix=…`, would be a candidate code change. It would need its own
 review and refreshed exact-SHA evidence, and it is not proposed here.
 
-**Ordering.** The qualification checkout (`~/et-e4`) is used only for §5
+**Ordering.** The qualification checkout (`~/et-e4-run`) is used only for §5
 steps 1–5. Regression tests run in a separate clone (`~/et-e4-regress`) with
 its own `.venv`, so no command outside the qualification sequence runs in the
 qualification checkout. The Windows preparation evidence was produced with
@@ -217,9 +217,18 @@ or cloud resources.
 **Current state (2026-12-18).** The Hyper-V role is installed on the host,
 and its services (`vmms`, `vmcompute`, `hvhost`) are running
 ([`evidence/guest-provisioning-2026-12-18/04-…`](evidence/guest-provisioning-2026-12-18/04-hyperv-services.txt)).
-The guest artifacts in §3.1.1 are prepared and verified. The VM itself has
-not been created: the owner creates it by running `create-et-guest.ps1` once
-from an elevated session. No qualification command has been run in any guest.
+The guest exists: `et-e4-qual-01`, VM ID `f38bee3f-269c-4a43-8e89-41a9f8042555`,
+BIOSGUID `DE4491D2-C155-45C3-8918-678937D35DE9`, matching the guest SMBIOS
+UUID, and machine-id `afe8605a94fd4b099f817d09dccf55fb`. The creation-time
+host record `C:\Users\sh1ft\.t3\ops\et-guest\host-evidence-20261218-153720.txt`
+shows fixed 4294967296-byte memory, Dynamic Memory off, Gen 2 and a parentless
+VHDX. It also shows `OpenUltron-Eval` running, so the no-other-running-VM
+condition is **not established**. Guest preparation transcripts under
+`C:\Users\sh1ft\.t3\ops\et-verify\guest\2026-12-18-preparation\et-verify-transcripts`
+record Ubuntu 24.04.5 x86-64, 4104736768 bytes observed memory, zero swap,
+UID 1000 and normal controls. These records do not replace the full baseline
+and recaptures below; guest regression runs remain pending. Neither authorized
+qualification has been run.
 
 ### 3.1 Expected configuration
 
@@ -227,7 +236,7 @@ from an elevated session. No qualification command has been run in any guest.
 |---|---|---|
 | Host | Windows 11 Pro 10.0.26300 x64, AMD Ryzen 7 7800X3D, 63.1 GiB RAM (recorded on #66) | host facts are recorded again on the day of the run |
 | Hypervisor | Hyper-V role, installed; `vmms`, `vmcompute`, `hvhost` running | WSL2, Docker Desktop and container limits are **not** acceptable evidence |
-| VM | new, dedicated, Generation 2, named `et-e4-qual-01`, created by `create-et-guest.ps1` | the script refuses to run if a VM with that name exists and touches no other VM |
+| VM | dedicated, Generation 2, named `et-e4-qual-01`, created by `create-et-guest.ps1` | existing VM ID above; do not rerun the creation script |
 | Startup memory | exactly 4096 MiB = 4294967296 bytes | `Set-VMMemory -StartupBytes 4096MB` (in the script) |
 | Dynamic Memory | **disabled** | `Set-VMMemory -DynamicMemoryEnabled $false` (in the script) |
 | Virtual processors | 4 | not a gate; recorded |
@@ -243,7 +252,7 @@ from an elevated session. No qualification command has been run in any guest.
 | Run user | `etqual` (non-root, §3.1.2); no `sudo` for any qualification command | `id -u` ≠ 0 checked under §4.1 M3 |
 | Competing load | no other VM running, WSL stopped (`wsl --shutdown`), Docker Desktop stopped, host set not to sleep or hibernate during the run | recorded before and after |
 
-#### 3.1.1 Provisioning (prepared; the VM is created by the owner)
+#### 3.1.1 Provisioning (completed by the owner)
 
 The guest is not installed from an ISO. It boots the official Ubuntu Server
 24.04 LTS cloud image and is configured on first boot by a cloud-init NoCloud
@@ -259,7 +268,7 @@ independently
 | `create-et-guest.ps1` | sha256 `92aac3d6c73e3414f2d1071e2825bcd90d33f426bf59d6325963be7839a1548a` | read in full; creates only `et-e4-qual-01`; changes no host setting, firewall or network configuration; does not reboot |
 | `remove-et-guest.ps1` | sha256 `63626053380ed01507b84735b1e3e38d2968cf9cb915bf922bcf0442ee2dd267` | owner-run, only after the evidence has been accepted; removes only this VM and its own disk |
 
-What `create-et-guest.ps1` does, run once by the owner from an elevated
+What `create-et-guest.ps1` did when run by the owner from an elevated
 PowerShell. It refuses to run if it is not elevated, if `et-e4-qual-01`
 already exists, if `Default Switch` is missing, or if an artifact is missing.
 
@@ -277,8 +286,18 @@ already exists, if `Default Switch` is missing, or if an artifact is missing.
    MemoryAssigned, DynamicMemoryEnabled, AutomaticCheckpointsEnabled, Path),
    `Get-VMMemory`, `Get-VMFirmware`, `Get-VHD`, `Get-VMSnapshot`, the
    BIOSGUID and the VM list. This is creation-time evidence only. §3.2 must
-   still be captured again by the owner immediately before (and after) the
-   run.
+   still be captured for the baseline and immediately before and after the run.
+
+**Resume without reprovisioning.** The prepared checkouts are `/home/etqual/et-e4`
+and `/home/etqual/et-e5` at the candidate. They were used for preparation;
+the commands below use separately named fresh run checkouts. Reconnect as `etqual` using the
+existing SSH key. If the VM is stopped, the owner may start this existing VM;
+do not recreate it, overwrite its disk, or change any other VM. Verify the VM
+ID and guest identities above, checkout SHA, cleanliness, bytecode controls and
+all §3.2–§3.3 criteria. If an existing checkout cannot satisfy the fresh-checkout
+or bytecode requirements, stop and use a separately named fresh checkout; do
+not clean or reset the existing one. Complete the required guest regressions
+and private-artifact checks before requesting authorization.
 
 #### 3.1.2 Guest access and run user
 
@@ -291,8 +310,7 @@ already exists, if `Default Switch` is missing, or if an artifact is missing.
 - The harness, every qualification command and every regression command run
   as `etqual` (`id -u` ≠ 0), never through `sudo` (§4.1 M3).
 - **Disclosed:** the seed gives `etqual` passwordless `sudo`. It is needed for
-  setup steps (reading the SMBIOS UUID in §3.3, the optional audit rule in
-  `e5-package.md` §3.1). The harness code contains no `sudo` invocation (a
+  setup steps (reading the SMBIOS UUID in §3.3). The harness code contains no `sudo` invocation (a
   search of `scripts/` and `src/` at `d3a7d01…` finds none), and M3 requires
   that no qualification command is started through `sudo`. The kernel bound
   described in `e5-package.md` §3 therefore depends on the harness itself
@@ -304,8 +322,10 @@ already exists, if `Default Switch` is missing, or if an artifact is missing.
 
 `create-et-guest.ps1` records a subset of this when it creates the VM
 (§3.1.1 step 4). That file is creation-time evidence and does not replace the
-capture below. The owner collects the full set, from an elevated session with
-the VM running, immediately before the run, and again immediately after.
+capture below. The owner collects the full set from an elevated session with
+the VM running for independent review before the authorization decision,
+recaptures it immediately before the run, and captures it immediately after
+the run for acceptance. The post-run capture cannot precede authorization.
 Read-only commands:
 
 ```powershell
@@ -324,7 +344,8 @@ Get-CimInstance Win32_Processor | Format-List Name, NumberOfCores, NumberOfLogic
 wsl --list --running
 ```
 
-Pass criteria (each must hold before **and** after the run):
+Pass criteria (each must hold for the independently reviewed baseline and
+immediately before **and** after the run):
 
 - `Generation` 2; `MemoryStartup` = 4294967296; `DynamicMemoryEnabled` = `False`
   (from both `Get-VM` and `Get-VMMemory`); `MemoryAssigned` = 4294967296 while running.
@@ -338,8 +359,9 @@ Pass criteria (each must hold before **and** after the run):
 
 ### 3.3 Guest-observed evidence (inside Linux)
 
-Collected as the run user, on the same boot as the run (`sudo` is used only to
-read the SMBIOS UUID, before the run):
+Collected as the run user for the independently reviewed pre-authorization
+baseline and again immediately before the run on the same boot as the run
+(`sudo` is used only to read the SMBIOS UUID, before the run):
 
 ```bash
 uname -s -m; uname -r
@@ -387,7 +409,9 @@ dynamic, or which VM it is. That is why §3.2 is required as well.
 
 1. Independent APPROVE of this package and of the candidate at `d3a7d01…`
    (a reviewer who did not author the adapter/harness).
-2. Host evidence (§3.2) and guest evidence (§3.3) collected and reviewed.
+2. Host and guest baseline evidence (§3.2–§3.3) collected and independently
+   reviewed before authorization. Recapture immediately before execution;
+   host evidence immediately after execution is required for acceptance.
 3. Manifest regenerated at `d3a7d01…` (§5 step 4) with `all_totals_match: true`,
    diff against the `e72b29f8…` manifest limited to `/code/head` and
    `/code/production/head`, and the independent manifest checker reporting
@@ -415,7 +439,7 @@ step, and the run must not start until every step is done and recorded.
 | M1 | Owner authentication and decision | `authorized_by` only has to be non-empty and not a placeholder (`scripts/capacity_execute.py:226-227`) | **Owner**, before the run: personally records the E4 decision on #59, naming the candidate commit and the sha256 of the authorization file. **Operator**, immediately before step 5: `sha256sum <authorization>` must equal the recorded value; otherwise abort | decision link and sha256 in the run notes; after the run, `sha256sum <output>/authorization.json` equals it |
 | M2 | Observed guest identity | `guest.identifier` is compared only when an identifier was observed (`:156-163`). Otherwise the run records `owner_attested` (`:402-404`), and the probe falls back to the hostname if `/etc/machine-id` is missing (`:105-111`). Hyper-V configuration is not visible to it at all | **Operator**, immediately before step 5: `/etc/machine-id` exists; `read_guest_facts()` `observed_identifier` equals it and equals `guest.identifier`; host evidence (§3.2) from the same session shows the same VM ID, and its BIOSGUID corresponds to the guest SMBIOS UUID. A missing or different observed identifier aborts the run. An `owner_attested` result is never acceptable | §3.2 and §3.3 transcripts; `execution.json` `identifier_verification` = `observed` |
 | M3 | Unprivileged execution inside the dedicated guest | no check of the effective user or of the VM | **Operator**, immediately before step 5: `id -u` ≠ 0; `test -z "${SUDO_USER:-}"`; `systemd-detect-virt` = `microsoft` | transcript |
-| M4 | Fixed 4096 MiB, Dynamic Memory off, no competing load | the harness sees only guest memory and swap | **Owner**, immediately before and after the run: §3.2 | §3.2 transcripts |
+| M4 | Fixed 4096 MiB, Dynamic Memory off, no competing load | the harness sees only guest memory and swap | **Owner**, baseline and immediately before and after the run: §3.2. Stop or account for `OpenUltron-Eval` under owner control; the required record must show **no other VM running**. If it remains running, abort; accounting for it alone is insufficient | §3.2 transcripts and owner record |
 | M5 | Single use | the preflight refuses an output path that already exists (`:296`), but cannot detect a second run if that path was removed | **Operator**: never delete, rename or reuse an output directory. After the run, archive the output directory and the authorization file outside the guest, with their sha256. A second run always needs a new authorization naming a new directory. **Reviewer**: confirms there is exactly one output directory for that authorization sha256 | archive listing with sha256 |
 
 Stronger technical enforcement would be a candidate code change needing
@@ -425,9 +449,12 @@ document, or keeping a persistent single-use ledger. None is proposed here.
 
 ### 4.2 Pending artifacts (not accepted by this package review)
 
-None of the following is accepted by a review of this package. Each must be
-obtained and independently verified before the E4 authorization decision.
-Until then, the stop conditions in §4, §6 and §7 apply unchanged.
+None of the following is accepted by a review of this package. The baseline
+and private artifacts must be obtained and independently verified before the
+E4 authorization decision; the immediately pre-run recapture is required
+before execution and the post-run host record is required for acceptance.
+Until the applicable condition is met, the stop conditions in §4, §6 and §7
+apply unchanged.
 
 | Artifact | State at this package head | What is needed |
 |---|---|---|
@@ -437,8 +464,8 @@ Until then, the stop conditions in §4, §6 and §7 apply unchanged.
 | Generated manifest at `d3a7d01…` | Not produced | §5 step 4; diff limited to `/code/head` and `/code/production/head` |
 | Independent manifest checker output and its sha256 | Not produced | §4 item 3 |
 | Independent acceptance of the manifests and oracles at `d3a7d01…` | Not given | §4 item 4 |
-| Hyper-V host evidence | Hyper-V is installed and running; the VM has not been created yet (`create-et-guest.ps1` awaits the owner). Its creation-time host evidence does not replace §3.2 | §3.2, captured by the owner immediately before and after the run |
-| Guest-observed evidence | The guest has not been created yet | §3.3 |
+| Hyper-V host evidence | Creation-time record shows the guest and another running VM; it does not satisfy §3.2 | Independent baseline review before authorization; full recapture immediately before and after the run |
+| Guest-observed evidence | Preparation transcripts record the guest facts above, pending independent review | §3.3 baseline before authorization and recapture immediately before the run on the same boot |
 
 ## 5. Commands and expected outputs (inside the guest)
 
@@ -448,7 +475,7 @@ runs only under a valid, separately signed authorization.
 **Step 1 — exact checkout (LF).**
 
 ```bash
-git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4 && cd ~/et-e4
+git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4-run && cd ~/et-e4-run
 git config --get core.autocrlf || true                 # expected: no output (or "false"/"input")
 git checkout --detach d3a7d0161b7f942477110925ce937dfa81ce34e2
 test "$(git rev-parse HEAD)" = d3a7d0161b7f942477110925ce937dfa81ce34e2 && echo HEAD-OK
@@ -497,7 +524,7 @@ check_no_bytecode src scripts tests .venv \
 ```
 
 Regression tests, in a **separate** clone so that nothing outside the
-qualification sequence runs in `~/et-e4`:
+qualification sequence runs in `~/et-e4-run`:
 
 ```bash
 git clone https://github.com/ManpreetS2/EquityTrace ~/et-e4-regress && cd ~/et-e4-regress && \
@@ -506,7 +533,7 @@ check_no_bytecode src scripts tests && fresh_pycache && uv sync --all-groups --n
 check_no_bytecode src scripts tests .venv && fresh_pycache && uv run --no-sync pytest -p no:cacheprovider tests/test_capacity_split.py tests/test_capacity_adapter.py tests/test_e4_authorization_package.py && \
 check_no_bytecode src scripts tests .venv \
   || echo "STOP: regression tests did not complete or did not pass"
-cd ~/et-e4
+cd ~/et-e4-run
 ```
 
 Expected:
