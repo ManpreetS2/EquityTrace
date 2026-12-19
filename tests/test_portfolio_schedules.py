@@ -351,22 +351,12 @@ def test_inverse_vol_zero_variance_is_unavailable() -> None:
         inverse_volatility(_matrix({"AAA": (0.01, 0.01, 0.01), "BBB": (0.01, -0.01, 0.02)}))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AttributeError,
-    reason="stdev raises AttributeError on nan/inf returns, not BaselineUnavailable",
-)
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
 def test_inverse_vol_non_finite_returns_are_unavailable(bad: float) -> None:
     with pytest.raises(BaselineUnavailable):
         inverse_volatility(_matrix({"AAA": (0.01, bad, 0.02), "BBB": (0.01, -0.01, 0.02)}))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OverflowError,
-    reason="sigma overflowing float escapes as OverflowError instead of BaselineUnavailable",
-)
 def test_inverse_vol_overflowing_sigma_is_unavailable() -> None:
     with pytest.raises(BaselineUnavailable):
         inverse_volatility(_matrix({"AAA": (1.7e308, -1.7e308), "BBB": (0.01, -0.01)}))
