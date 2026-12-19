@@ -637,23 +637,29 @@ def test_timestamps_are_utc_and_timezone_independent(
     html_default = render_research_report(loaded)
     assert expected_created in html_default
 
+    # time.tzset() does not exist on Windows; there the process timezone cannot be
+    # switched at runtime, so the renders below run in the machine's own timezone.
+    # The UTC assertions that follow still apply on every platform.
+    tzset = getattr(time, "tzset", None)
+
+    def _render_in(tz_name: str) -> str:
+        monkeypatch.setenv("TZ", tz_name)
+        if tzset is not None:
+            tzset()
+        return render_research_report(loaded)
+
     previous_tz = os.environ.get("TZ")
     try:
-        monkeypatch.setenv("TZ", "America/Los_Angeles")
-        time.tzset()
-        html_west = render_research_report(loaded)
-        monkeypatch.setenv("TZ", "Asia/Tokyo")
-        time.tzset()
-        html_east = render_research_report(loaded)
-        monkeypatch.setenv("TZ", "UTC")
-        time.tzset()
-        html_utc = render_research_report(loaded)
+        html_west = _render_in("America/Los_Angeles")
+        html_east = _render_in("Asia/Tokyo")
+        html_utc = _render_in("UTC")
     finally:
         if previous_tz is None:
             os.environ.pop("TZ", None)
         else:
             os.environ["TZ"] = previous_tz
-        time.tzset()
+        if tzset is not None:
+            tzset()
 
     assert html_west == html_east == html_utc == html_default
     assert expected_created in html_west
