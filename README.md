@@ -161,6 +161,13 @@ uv sync --all-groups --no-editable
 uv run equitytrace init-db
 ```
 
+Run every `equitytrace` command from the repository root (the folder that
+contains `.env` and `pyproject.toml`). Settings load `.env` and the default
+`data/equitytrace.duckdb` and `data/cache` paths relative to the current
+working directory. From any other folder, `.env` is silently ignored, so you
+get `EQUITYTRACE_SEC_EMAIL is required`, and a new empty `data/` folder is
+created there.
+
 On macOS, prefer `--no-editable`. Editable installs can produce `.pth` files
 marked `UF_HIDDEN`, which Python 3.12+ ignores, breaking `uv run equitytrace`.
 
