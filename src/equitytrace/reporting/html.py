@@ -15,6 +15,7 @@ from equitytrace.portfolio.models import (
     PerformanceMetrics,
     PortfolioRunStatus,
 )
+from equitytrace.reporting.export import PERFORMANCE_DISCLAIMER
 from equitytrace.strategy.models import fingerprint_request
 
 # Visualization-only cap; full equity series remain in JSON exports.
@@ -202,12 +203,13 @@ def _ranking_direction(factor: str) -> str | None:
 
 
 def _section_performance(result: BacktestResult, *, success: bool) -> str:
+    disclaimer = f'<p class="disclaimer"><strong>{_esc(PERFORMANCE_DISCLAIMER)}</strong></p>'
     if not success:
         # Do not render default zero turnover/cost/count cards as completed
         # research performance. Stored metrics remain available in JSON export.
         return _section(
             "Performance summary",
-            '<p class="data-unavailable">Performance metrics are unavailable '
+            disclaimer + '<p class="data-unavailable">Performance metrics are unavailable '
             "for this non-successful research result "
             f"(status=<strong>{_esc(result.status.value)}</strong>"
             + (
@@ -222,7 +224,8 @@ def _section_performance(result: BacktestResult, *, success: bool) -> str:
         )
     return _section(
         "Performance summary",
-        "<p>Values below are exactly the persisted metrics for this run.</p>"
+        disclaimer
+        + "<p>Values below are exactly the persisted metrics for this run.</p>"
         + _metrics_table(result.metrics, result.final_nav),
     )
 
