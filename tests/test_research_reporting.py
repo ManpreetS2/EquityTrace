@@ -30,6 +30,7 @@ from equitytrace.portfolio.models import (
     WeightTransition,
 )
 from equitytrace.reporting.export import (
+    PERFORMANCE_DISCLAIMER,
     export_run_json,
     render_request_export,
     render_result_export,
@@ -120,6 +121,7 @@ def test_success_report_identity_metrics_and_charts(
     assert digest in html
     assert loaded.package_version in html
     assert "Research status: SUCCESS" in html
+    assert PERFORMANCE_DISCLAIMER in html
     assert "Research status: FAILED" not in html
     assert "Research status: UNAVAILABLE" not in html
     assert loaded.metrics is not None
@@ -339,6 +341,8 @@ def test_export_roundtrip_and_fingerprint(
     digest = fingerprint_request(loaded.request)
     assert request_payload["export_metadata"]["economic_fingerprint"] == digest
     assert result_payload["export_metadata"]["economic_fingerprint"] == digest
+    assert request_payload["export_metadata"]["performance_disclaimer"] == PERFORMANCE_DISCLAIMER
+    assert result_payload["export_metadata"]["performance_disclaimer"] == PERFORMANCE_DISCLAIMER
     assert request_payload["request"]["factor"] == loaded.request.factor
     assert result_payload["result"]["run_id"] == loaded.run_id
     assert result_payload["result"]["status"] == loaded.status.value
