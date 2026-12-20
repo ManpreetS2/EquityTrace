@@ -3,7 +3,9 @@
 The adapter runs `IngestionRepository.ingest_ticker` from the checkout it is launched in.
 A result is only meaningful for the production code that was reviewed and accepted, so the
 run records and checks the Git tree ids of `src/equitytrace` plus the dependency files
-against the accepted E2 repair (PR #42). Harness-only commits on top do not change them.
+against the accepted production code: the E2 repair (PR #42, `240d3c0f`) plus the batched
+filings insert (`0d77ac3`) that the E4 memory rehearsal required, re-pinned with owner approval
+on 2026-12-20 (EquityTrace #59). Harness-only commits on top do not change them.
 
 Untracked files under the pinned paths (including ignored ones, except `__pycache__/*.pyc|.pyo`)
 are importable production code that no tree id covers, so they fail the pin. Scope: this
@@ -16,9 +18,9 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path, PurePosixPath
 
-PRODUCTION_SHA = "240d3c0f8b4d04b9f1d667e73b16b15b445820ac"
+PRODUCTION_SHA = "0d77ac3b23e89af010eacf56a890edf40761676a"
 PINNED_TREES = {
-    "src/equitytrace": "6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876",
+    "src/equitytrace": "a2bb5a618064d93d57acd1efd527e26f931dfbbb",
     "uv.lock": "436ef02aeccf86a68375085bf03aae5fad4bf86b",
     "pyproject.toml": "41beabe668ca6aee10870429e0f8d78cf2275cfd",
 }
@@ -88,7 +90,7 @@ def require_pin(repository: Path) -> dict:
     identity = production_identity(repository)
     if not identity["pin_matches"]:
         raise CodePinMismatch(
-            "Production code is not the accepted E2 repair "
+            "Production code is not the accepted production code "
             f"{PRODUCTION_SHA[:7]}: {identity['observed_object_ids']}"
         )
     return identity
