@@ -51,7 +51,7 @@ never committed. The independent reviewer approves, per case:
    byte-identical apart from the recorded code identity.
 3. **Per-file SHA-256 of every served response byte string**, plus the SHA-256 of the manifest itself.
 4. **Code identity (separate from evidence identity):** candidate head SHA and dirty state, and the pinned tree ids
-   in `scripts/capacity_code_pin.py`: `src/equitytrace` `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`, `uv.lock`
+   in `scripts/capacity_code_pin.py`: `src/equitytrace` `a2bb5a618064d93d57acd1efd527e26f931dfbbb` (re-pinned 2026-12-20 to `0d77ac3`: the E2 repair plus the batched filings insert, EquityTrace #59), `uv.lock`
    `436ef02ae…`, `pyproject.toml` `41beabe66…` (candidate `8a42d10…` matches all three). Untracked importable code
    under those paths fails the pin.
 5. **Evidence identity:** snapshot `snapshot-20261029T053350Z` with `FINAL-SHA256SUMS.json` SHA-256
