@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -64,7 +66,7 @@ def _rows(conn: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
 def _key(conn: duckdb.DuckDBPyConnection) -> list[str]:
     row = conn.execute(
         "SELECT constraint_column_names FROM duckdb_constraints() "
-        "WHERE table_name = 'filings' AND constraint_type = 'PRIMARY KEY'"
+        "WHERE schema_name = 'main' AND table_name = 'filings' AND constraint_type = 'PRIMARY KEY'"
     ).fetchone()
     assert row is not None
     return list(row[0])
@@ -131,10 +133,13 @@ def test_demo_lookup_returns_the_filing_of_the_requested_company(tmp_path: Path)
         for ticker, cik in COMPANIES.items():
             _save(conn, ticker, [_filing(cik, form=f"form-{ticker}")])
     service = DemoService(tmp_path)
-    assert [f.form for f in service.filings_by_accession((SHARED,), ("BBB",))] == ["form-BBB"]
-    assert [f.form for f in service.filings_by_accession((SHARED,), ("AAA",))] == ["form-AAA"]
-    assert len(service.filings_by_accession((SHARED,), ("AAA", "BBB"))) == 1
-    assert service.filings_by_accession((SHARED,), ()) == []
+    a, b = ("AAA", SHARED), ("BBB", SHARED)
+    assert [f.form for f in service.source_filings((b, ("AAA", "0000000001-24-000999")))] == [
+        "form-BBB"
+    ]
+    assert [f.form for f in service.source_filings((a,))] == ["form-AAA"]
+    assert [f.form for f in service.source_filings((b, a, b))] == ["form-AAA", "form-BBB"]
+    assert service.source_filings(()) == []
 
 
 def test_upgrade_keeps_every_row_and_then_accepts_a_shared_filing(tmp_path: Path) -> None:
@@ -151,7 +156,7 @@ def test_upgrade_keeps_every_row_and_then_accepts_a_shared_filing(tmp_path: Path
                 "SELECT index_name FROM duckdb_indexes() WHERE table_name = 'filings'"
             ).fetchall()
         }
-        assert {"idx_filings_cik", "idx_filings_form", "idx_filings_available_at"} <= indexes
+        assert set(database_module._FILINGS_INDEXES) == indexes
         assert conn.execute(
             "SELECT count(*) FROM schema_migrations WHERE version = '1.0.0-b'"
         ).fetchone() == (1,)
@@ -172,6 +177,45 @@ def test_failed_upgrade_leaves_the_original_table(
         assert _rows(conn) == before and _key(conn) == ["accession_number"]
     finally:
         conn.close()
+
+
+def test_crash_right_after_the_upgrade_leaves_a_database_that_opens(tmp_path: Path) -> None:
+    path = tmp_path / "old.duckdb"
+    before = _old_database(path)
+    script = """
+import os, sys
+from pathlib import Path
+from equitytrace.database import Database
+
+class DiesOnClose:
+    def __init__(self, conn): self._conn = conn
+    def __getattr__(self, name): return getattr(self._conn, name)
+    def close(self): os._exit(9)
+
+class Crashing(Database):
+    def connect(self, *, read_only=False): return DiesOnClose(super().connect(read_only=read_only))
+
+Crashing(Path(sys.argv[1])).initialize()
+"""
+    done = subprocess.run([sys.executable, "-c", script, str(path)], timeout=60, check=False)
+    assert done.returncode == 9
+    with Database(path).session() as conn:
+        assert _rows(conn) == before
+        assert _key(conn) == ["cik", "accession_number"]
+
+
+def test_upgrade_ignores_a_filings_table_in_another_schema(tmp_path: Path) -> None:
+    path = tmp_path / "old.duckdb"
+    _old_database(path)
+    with Database(path).session() as conn:
+        conn.execute("CREATE SCHEMA aaa")
+        conn.execute(
+            "CREATE TABLE aaa.filings (cik VARCHAR, accession_number VARCHAR, "
+            "PRIMARY KEY (cik, accession_number))"
+        )
+    Database(path).initialize()
+    with Database(path).session() as conn:
+        assert _key(conn) == ["cik", "accession_number"]
 
 
 def test_new_and_upgraded_tables_have_the_same_columns(tmp_path: Path) -> None:

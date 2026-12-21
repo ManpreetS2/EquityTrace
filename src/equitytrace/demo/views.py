@@ -244,7 +244,7 @@ class DecisionDetail:
     evidence: list[dict[str, Any]]
     provenance: dict[str, dict[str, Any]]
     tie_notes: list[str]
-    accessions: tuple[str, ...]
+    source_filings: tuple[tuple[str, str], ...]  # (symbol, accession)
 
 
 def decision_detail(rebalance: RebalanceRecord) -> DecisionDetail:
@@ -252,12 +252,12 @@ def decision_detail(rebalance: RebalanceRecord) -> DecisionDetail:
     rows: list[dict[str, Any]] = []
     evidence: list[dict[str, Any]] = []
     tie_notes: list[str] = []
-    accessions: list[str] = []
+    sources: list[tuple[str, str]] = []
     raw_provenance: dict[str, dict[str, Any]] = {}
     for item in rebalance.transitions:
         provenance = _provenance(item.signal_provenance_json)
         filings = [str(a) for a in provenance.get("source_filings", [])]
-        accessions.extend(filings)
+        sources.extend((item.symbol, accession) for accession in filings)
         if provenance:
             raw_provenance[item.symbol] = provenance
         rows.append(
@@ -298,7 +298,7 @@ def decision_detail(rebalance: RebalanceRecord) -> DecisionDetail:
         evidence=evidence,
         provenance=raw_provenance,
         tie_notes=list(dict.fromkeys(tie_notes)),
-        accessions=tuple(dict.fromkeys(accessions)),
+        source_filings=tuple(dict.fromkeys(sources)),
     )
 
 

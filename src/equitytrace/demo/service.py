@@ -532,25 +532,22 @@ class DemoService:
             for f in sorted(filings, key=lambda item: item.available_at)
         ]
 
-    def filings_by_accession(
-        self, accessions: tuple[str, ...], tickers: tuple[str, ...]
-    ) -> list[FilingRow]:
-        """One row per accession, as filed by the given tickers' issuers.
+    def source_filings(self, sources: tuple[tuple[str, str], ...]) -> list[FilingRow]:
+        """Filings cited as (ticker, accession) pairs, each as filed by that ticker's issuer.
 
-        Other issuers can share an accession number, so it never identifies a filing alone.
+        Several issuers can share an accession number, so it never identifies a filing alone.
         """
-        if not accessions or not tickers:
+        if not sources:
             return []
-        placeholders = ", ".join("?" for _ in accessions)
-        ticker_placeholders = ", ".join("?" for _ in tickers)
+        pairs = ", ".join("(?, ?)" for _ in sources)
         with self._session(read_only=True) as conn:
             rows = conn.execute(
                 f"SELECT accession_number, form, filing_date, report_date, available_at, "
-                f"source_url FROM filings WHERE accession_number IN ({placeholders}) "
-                f"AND cik IN (SELECT cik FROM securities WHERE ticker IN ({ticker_placeholders})) "
-                f"QUALIFY row_number() OVER (PARTITION BY accession_number ORDER BY cik) = 1 "
-                f"ORDER BY available_at, accession_number",
-                [*accessions, *tickers],
+                f"source_url FROM filings WHERE (cik, accession_number) IN ("
+                f"SELECT s.cik, cited.accession FROM (VALUES {pairs}) cited(ticker, accession) "
+                f"JOIN securities s ON s.ticker = cited.ticker) "
+                f"ORDER BY available_at, accession_number, cik",
+                [value for source in sources for value in source],
             ).fetchall()
         return [
             FilingRow(

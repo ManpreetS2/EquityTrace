@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
 
 CREATE INDEX IF NOT EXISTS idx_securities_cik ON securities(cik);
 CREATE INDEX IF NOT EXISTS idx_securities_ticker ON securities(ticker);
+CREATE INDEX IF NOT EXISTS idx_filings_accession ON filings(accession_number);
 CREATE INDEX IF NOT EXISTS idx_filings_cik ON filings(cik);
 CREATE INDEX IF NOT EXISTS idx_filings_form ON filings(form);
 CREATE INDEX IF NOT EXISTS idx_filings_available_at ON filings(available_at);
@@ -513,6 +514,7 @@ _FILINGS_COLUMNS = (
     "created_at, updated_at"
 )
 _FILINGS_INDEXES = {
+    "idx_filings_accession": "accession_number",
     "idx_filings_cik": "cik",
     "idx_filings_form": "form",
     "idx_filings_available_at": "available_at",
@@ -527,11 +529,16 @@ def _ensure_filings_issuer_key(conn: duckdb.DuckDBPyConnection) -> None:
     row = conn.execute(
         """
         SELECT constraint_column_names FROM duckdb_constraints()
-        WHERE table_name = 'filings' AND constraint_type = 'PRIMARY KEY'
+        WHERE database_name = current_database() AND schema_name = 'main'
+          AND table_name = 'filings' AND constraint_type = 'PRIMARY KEY'
         """
     ).fetchone()
     if row is not None and list(row[0]) == ["cik", "accession_number"]:
         return
+    # DuckDB 1.5 cannot replay this DROP TABLE from its write-ahead log, so a crash after COMMIT
+    # would leave a file that no longer opens. A zero threshold makes COMMIT write the database
+    # file itself instead of leaving the change in the log.
+    conn.execute("SET checkpoint_threshold = '0KB'")
     conn.execute("BEGIN TRANSACTION")
     try:
         conn.execute(f"CREATE TEMP TABLE filings_rekey AS SELECT {_FILINGS_COLUMNS} FROM filings")
@@ -547,6 +554,8 @@ def _ensure_filings_issuer_key(conn: duckdb.DuckDBPyConnection) -> None:
     except BaseException:
         conn.execute("ROLLBACK")
         raise
+    finally:
+        conn.execute("RESET checkpoint_threshold")
 
 
 def _ensure_factor_values_market_input(conn: duckdb.DuckDBPyConnection) -> None:

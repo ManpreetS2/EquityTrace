@@ -285,15 +285,17 @@ Additive repairs (existing DBs):
 * `_ensure_market_child_tables_without_fk` (DuckDB parent-UPDATE limitation)
 * `_ensure_market_instrument_metadata_confirmed`
 * `_ensure_factor_values_market_input`
+* `_ensure_filings_issuer_key` (one accession number can belong to several issuers)
 
 Migration labels in `schema_migrations`: `0.2.0`, `0.3.0-a`, legacy `0.3.0a`,
-`0.3.0-a1`, `0.3.0-a2`, `0.3.0-b`, `0.3.0-c`.
+`0.3.0-a1`, `0.3.0-a2`, `0.3.0-b`, `0.3.0-c`, `1.0.0-a`,
+`1.0.0-b`.
 
 | Table | Written by | Notes |
 | --- | --- | --- |
 | `issuers` | `repositories/issuers.py` | CIK PK |
 | `securities` | `repositories/securities.py` | `(ticker, cik)`; issuer ≠ security |
-| `filings` | `repositories/filings.py` | `available_at` required |
+| `filings` | `repositories/filings.py` | `(cik, accession_number)` PK; `available_at` required |
 | `financial_facts` | `repositories/facts.py` | deterministic `fact_id`; per-CIK DELETE+INSERT on ingest |
 | `ingestion_runs` | `repositories/ingestion.py` | ingest audit |
 | `schema_migrations` | `database.py` | logical versions |

@@ -38,8 +38,9 @@ Current labels: `0.2.0`, `0.3.0-a` (legacy alias `0.3.0a`), `0.3.0-a1`,
 by issuer and accession number).
 
 `filings` is keyed by `(cik, accession_number)`: one SEC filing can name several
-issuers, and each issuer keeps its own row. `equitytrace init-db` rebuilds older
-tables in one transaction and keeps every row.
+issuers, and each issuer keeps its own row. Any command that initializes the
+database (such as `init-db` or `ingest`) rebuilds an older table once, in one
+transaction, and keeps every row.
 
 ### factor_runs
 
