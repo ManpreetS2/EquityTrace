@@ -65,6 +65,7 @@ def clean_kwargs(**changes) -> dict:
         "now": lambda: NOW,
         "observe_git": lambda repo: {"head": HEAD, "dirty": False, "dirty_paths": []},
         "check_pin": lambda repo: {"pin_matches": True},
+        "os_name": "posix",
     }
     kwargs.update(changes)
     return kwargs
@@ -372,6 +373,14 @@ def test_environment_contract_matches_e4(auth_mod, monkeypatch):
     assert auth_mod.SCHEMA != capacity.SCHEMA  # an E4 file can never authorize E5
 
 
+def test_native_windows_refused_before_anything_is_created(auth_mod, paths):
+    output, secrets = paths
+    path = write_auth(secrets, document(auth_mod, output))
+    with pytest.raises(auth_mod.AuthorizationRefused, match="native Windows"):
+        auth_mod.preflight(output=output, authorization_path=path, **clean_kwargs(os_name="nt"))
+    assert not output.exists()
+
+
 def test_output_inside_checkout_refused(auth_mod, paths):
     _, secrets = paths
     inside = ROOT / "build" / "e5-never-created"
@@ -497,6 +506,49 @@ def test_authorized_path_terminates_only_fakes(harness, auth_mod, paths, monkeyp
     for case in auth_mod.FROZEN_CASES:
         receipt = json.loads((output / case / "termination.json").read_text())
         assert receipt["method"] == "process.kill" and receipt["exit_code"] == -9
+
+
+def test_acknowledged_race_is_inconclusive_and_pending_wait_polls_finely(
+    harness, auth_mod, paths, monkeypatch
+):
+    """A kill that misses its phase never passes; only the pending-COMMIT wait polls finely."""
+    output, secrets = paths
+    token = auth_mod.preflight(
+        output=output,
+        authorization_path=write_auth(secrets, document(auth_mod, output)),
+        **clean_kwargs(),
+    )
+    kills: list[int] = []
+    polls: dict[str, set] = {}
+
+    def fake_prepare(directory, phase, sequence, count=2501):
+        directory.mkdir(parents=True)
+        harness.write_json(directory / "case.json", {"case_id": directory.name, "phase": phase})
+        harness.write_json(directory / "expected.json", {"run_id": f"run-{directory.name}"})
+
+    def fake_child(directory, mode):
+        if mode == "verify":
+            missed = directory.name.startswith("pre_or_during_commit")
+            harness.write_json(directory / "verified.json", {"phase_coverage": not missed})
+        return FakeProcess(kills, pid=1)
+
+    def fake_await(path, process=None, **kwargs):
+        polls.setdefault(path.name, set()).add(kwargs.get("poll"))
+
+    monkeypatch.setattr(harness, "prepare_case", fake_prepare)
+    monkeypatch.setattr(harness, "child", fake_child)
+    monkeypatch.setattr(harness, "await_file", fake_await)
+    monkeypatch.setattr(harness, "checked_wait", lambda *a, **k: None)
+    monkeypatch.setattr(harness, "classify_phase", lambda d: ("faked", ["new"], False))
+    monkeypatch.setattr(harness, "source_hashes", lambda: {})
+    monkeypatch.setattr(harness, "git_provenance", lambda: {})
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("real process"))
+    with pytest.raises(harness.RecoveryMismatch, match="incomplete"):
+        harness.run(output, execute_authorized=True, authorization=token)
+    assert json.loads((output / "matrix.json").read_text())["status"] == "INCONCLUSIVE"
+    assert polls["ready.json"] == {None}
+    assert polls["commit_call_pending.json"] == {harness.COMMIT_PENDING_POLL_SECONDS}
+    assert harness.COMMIT_PENDING_POLL_SECONDS <= 0.001
 
 
 # ----- CLI -----

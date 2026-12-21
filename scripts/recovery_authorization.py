@@ -16,7 +16,8 @@ discipline as the E4 capacity gate (`capacity_execute.py`):
 * an `output_directory` that resolves to the requested `--output`, lies strictly outside the
   checkout and does not exist yet;
 * no ambient `EQUITYTRACE_*` / `FILINGEDGE_*` / `PYTHONPATH`-style variables (the workers
-  inherit this environment).
+  inherit this environment);
+* not native Windows (`process.pid` would be the venv launcher, not the worker).
 
 Every problem is collected and the run is refused BEFORE the output directory is created or any
 worker is spawned. Only `preflight` creates the `RecoveryAuthorization` that
@@ -189,6 +190,7 @@ def preflight(
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     observe_git: Callable[[Path], dict] = git_state,
     check_pin: Callable[[Path], dict] = require_pin,
+    os_name: str = os.name,
 ) -> RecoveryAuthorization:
     """Everything that must hold before anything is created. Raises AuthorizationRefused."""
     if authorization_path is None:
@@ -198,6 +200,12 @@ def preflight(
         )
     if output is None:
         raise AuthorizationRefused("--execute-authorized requires --output NEW_DIRECTORY")
+    if os_name == "nt":
+        raise AuthorizationRefused(
+            "native Windows is not supported: the venv launcher starts the worker as a child, so "
+            "process.kill() would not hit the pid in ready.json; run under Linux. "
+            "Nothing was created"
+        )
     try:
         output = ensure_outside_repository(output, repository)
     except Exception as error:
