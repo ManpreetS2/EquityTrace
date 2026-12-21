@@ -40,6 +40,12 @@ EQUITYTRACE_SEC_ORGANIZATION=EquityTrace Development
 
 The SEC requires an identifying User-Agent for EDGAR fair access. Tests do **not** need this email.
 
+Run `equitytrace` from the repository root: `.env` and the default `data/` paths are
+resolved relative to the current directory. From any other folder the `.env` file is
+silently ignored (you may see an `EQUITYTRACE_SEC_EMAIL is required` error) and a new
+empty `data/` folder is created. Set `EQUITYTRACE_DATABASE_PATH` to an absolute path to
+avoid this.
+
 Legacy `FILINGEDGE_*` variables still work temporarily when the matching
 `EQUITYTRACE_*` variable is unset.
 
