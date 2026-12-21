@@ -29,9 +29,14 @@ def inverse_volatility(matrix: ReturnMatrix) -> dict[str, float]:
     raw: dict[str, float] = {}
     for symbol in matrix.symbols:
         series = matrix.returns[symbol]
-        if len(series) < 2 or not all(math.isfinite(value) for value in series):
+        if len(series) < 2:
             raise BaselineUnavailable("baseline_unavailable")
-        sigma = statistics.stdev(series)
+        if not all(math.isfinite(value) for value in series):
+            raise BaselineUnavailable("non_finite_returns")
+        try:
+            sigma = statistics.stdev(series)
+        except OverflowError as exc:
+            raise BaselineUnavailable("sigma_overflow") from exc
         if not math.isfinite(sigma) or sigma <= 0:
             raise BaselineUnavailable("baseline_unavailable")
         raw[symbol] = 1.0 / sigma

@@ -709,6 +709,29 @@ def test_inverse_vol_requires_common_history() -> None:
         )
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_inverse_vol_non_finite_returns_are_unavailable(bad: float) -> None:
+    matrix = ReturnMatrix(
+        symbols=("AAA", "BBB"),
+        dates=(),
+        returns={"AAA": (0.01, bad, 0.02), "BBB": (0.01, -0.01, 0.02)},
+    )
+    with pytest.raises(BaselineUnavailable) as err:
+        inverse_volatility(matrix)
+    assert err.value.reason == "non_finite_returns"
+
+
+def test_inverse_vol_overflowing_sigma_is_unavailable() -> None:
+    matrix = ReturnMatrix(
+        symbols=("AAA", "BBB"),
+        dates=(),
+        returns={"AAA": (1.7e308, -1.7e308), "BBB": (0.01, -0.01)},
+    )
+    with pytest.raises(BaselineUnavailable) as err:
+        inverse_volatility(matrix)
+    assert err.value.reason == "sigma_overflow"
+
+
 def test_inverse_vol_interior_hole_is_not_forward_filled() -> None:
 
     from equitytrace.market.availability import bar_available_at

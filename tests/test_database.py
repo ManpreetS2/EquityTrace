@@ -1,4 +1,4 @@
-"""Tests for DuckDB schema, atomic ingestion, and idempotency."""
+"""Tests for DuckDB schema, snapshot ingestion, and idempotency."""
 
 from __future__ import annotations
 
