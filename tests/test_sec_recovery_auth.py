@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import platform
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -542,6 +543,7 @@ def test_acknowledged_race_is_inconclusive_and_pending_wait_polls_finely(
     monkeypatch.setattr(harness, "classify_phase", lambda d: ("faked", ["new"], False))
     monkeypatch.setattr(harness, "source_hashes", lambda: {})
     monkeypatch.setattr(harness, "git_provenance", lambda: {})
+    platform.platform()  # first use may start `uname`; Python caches the answer after that
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("real process"))
     with pytest.raises(harness.RecoveryMismatch, match="incomplete"):
         harness.run(output, execute_authorized=True, authorization=token)

@@ -1,5 +1,7 @@
 # E5 — crash-qualification readiness review and authorization packet
 
+> **Newest pin (2026-12-21, EquityTrace #59): `e0db6bcf4b9a5245865b8aeced93eec128b846c4`, `src/equitytrace` tree `a704e2c5c207c58e630c4bbfb5082feb51945134`.** It replaces every older pin named below, including `0d77ac3`. The older text is kept as history.
+>
 > **Superseded by the `0d77ac3` re-pin (2026-12-20, EquityTrace #59).** This review is preserved as historical evidence. The production pin it names
 > (E2 repair `240d3c0`, `src_tree` `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`) is the OLD pin. The current pin is `0d77ac3b23e89af010eacf56a890edf40761676a`
 > (E2 repair plus the batched filings insert) with `src_tree` `a2bb5a618064d93d57acd1efd527e26f931dfbbb`. Wherever this document says `240d3c0` or

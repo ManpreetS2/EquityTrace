@@ -12,9 +12,9 @@ decision; nothing here transfers to a different SHA.
 
 | Milestone | What it is | Verified offline (by agents) | Only the owner can |
 | --- | --- | --- | --- |
-| E2 | SEC memory-failure repair (PR #42, production target `240d3c0f8b4d04b9f1d667e73b16b15b445820ac`, superseded as the qualification pin by the 2026-12-20 re-pin to `0d77ac3b23e89af010eacf56a890edf40761676a`, which adds the batched filings insert; `src` tree `a2bb5a618064d93d57acd1efd527e26f931dfbbb`) | Independent reviewer APPROVE of the exact source tip; merged into the integrated candidate (#44); candidate passes the full offline suite on its exact head (see the #44 verification comment). Financial/provenance semantics unchanged. | Accept the repair as the production identity for qualification. |
+| E2 | SEC memory-failure repair (PR #42, production target `240d3c0f8b4d04b9f1d667e73b16b15b445820ac`, superseded as the qualification pin by the 2026-12-20 re-pin to `0d77ac3b23e89af010eacf56a890edf40761676a`, which adds the batched filings insert, and by the 2026-12-21 re-pin to `e0db6bcf4b9a5245865b8aeced93eec128b846c4`; `src` tree `a704e2c5c207c58e630c4bbfb5082feb51945134`) | Independent reviewer APPROVE of the exact source tip; merged into the integrated candidate (#44); candidate passes the full offline suite on its exact head (see the #44 verification comment). Financial/provenance semantics unchanged. | Accept the repair as the production identity for qualification. |
 | E3 | Pinned nine-case capacity adapter and independent oracle (PR #43, preparation only) | Independent reviewer APPROVE; adapter, oracle and 33 offline controls run; `--generate-manifests` reproduces all nine frozen case totals deterministically; evidence re-hashed (see §3). | Approve the generated manifests/hashes after independent review; select the guest (§2). |
-| E4 | Capacity qualification (the nine-case run) | **NOT RUN.** The worker/controller split and authorization-gated `--execute-authorized` path are implemented and tested offline in `omega/v1.0-executor-and-rc` (PR #55, preserving `PINNED_TREES` untouched), while CLI/gate invocation still refuses unless an owner-signed authorization and verified 4-GiB swap-free Linux guest are supplied. | Separately authorize one run, exactly as in §5, after selecting and verifying the 4-GiB Linux guest (§2, §6). |
+| E4 | Capacity qualification (the nine-case run) | **RUN ONCE, FAILED (2026-12-21, EquityTrace #59).** That authorization is spent and a new run needs a new one. The worker/controller split and authorization-gated `--execute-authorized` path are implemented and tested offline in `omega/v1.0-executor-and-rc` (PR #55, preserving `PINNED_TREES` untouched), while CLI/gate invocation still refuses unless an owner-signed authorization and verified 4-GiB swap-free Linux guest are supplied. | Separately authorize one run, exactly as in §5, after selecting and verifying the 4-GiB Linux guest (§2, §6). |
 
 Nothing in this packet is a qualification result. A 25,000-fact synthetic pass or a single-process self-check is
 not evidence for the frozen 4-GiB gate.
@@ -51,8 +51,8 @@ never committed. The independent reviewer approves, per case:
    byte-identical apart from the recorded code identity.
 3. **Per-file SHA-256 of every served response byte string**, plus the SHA-256 of the manifest itself.
 4. **Code identity (separate from evidence identity):** candidate head SHA and dirty state, and the pinned tree ids
-   in `scripts/capacity_code_pin.py`: `src/equitytrace` `a2bb5a618064d93d57acd1efd527e26f931dfbbb` (re-pinned 2026-12-20 to `0d77ac3`: the E2 repair plus the batched filings insert, EquityTrace #59), `uv.lock`
-   `436ef02ae…`, `pyproject.toml` `41beabe66…` (candidate `8a42d10…` matches all three). Untracked importable code
+   in `scripts/capacity_code_pin.py`: `src/equitytrace` `a704e2c5c207c58e630c4bbfb5082feb51945134` (re-pinned 2026-12-21 to `e0db6bc`, EquityTrace #59), `uv.lock`
+   `02f161328…`, `pyproject.toml` `a2dd093e2…`. Untracked importable code
    under those paths fails the pin.
 5. **Evidence identity:** snapshot `snapshot-20261029T053350Z` with `FINAL-SHA256SUMS.json` SHA-256
    `87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf`; review package
