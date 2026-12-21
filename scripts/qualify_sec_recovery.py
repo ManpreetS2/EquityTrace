@@ -51,6 +51,9 @@ from equitytrace.database import Database
 from equitytrace.repositories.ingestion import IngestionRepository
 
 LEASE_SECONDS = 90
+# Kill-arm poll for `commit_call_pending`: every millisecond of detection delay is taken from the
+# window in which the worker has not yet written `commit_ack`.
+COMMIT_PENDING_POLL_SECONDS = 0.001
 SCRIPT = Path(__file__).resolve()
 REPOSITORY = SCRIPT.parents[1]
 
@@ -113,14 +116,14 @@ def event(directory, name, run_id):
     )
 
 
-def await_file(path, process=None, timeout=LEASE_SECONDS):
+def await_file(path, process=None, timeout=LEASE_SECONDS, poll=0.01):
     until = time.monotonic() + timeout
     while not path.exists():
         if process is not None and process.poll() is not None:
             raise RuntimeError(f"Worker exited before {path.name}: {process.returncode}")
         if time.monotonic() >= until:
             raise TimeoutError(f"No marker {path}; no timeout kill is issued")
-        time.sleep(0.01)
+        time.sleep(poll)
 
 
 def hold(directory):
@@ -478,7 +481,11 @@ def _run_matrix(root, *, execute_authorized=False, self_check=False, authorizati
                 else:
                     if phase == "pre_or_during_commit":
                         (directory / "continue").write_text("advance toward COMMIT")
-                        await_file(directory / "commit_call_pending.json", process)
+                        await_file(
+                            directory / "commit_call_pending.json",
+                            process,
+                            poll=COMMIT_PENDING_POLL_SECONDS,
+                        )
                     # Only termination operation, unreachable in plan/self-check.
                     process.kill()
                     process.wait(timeout=30)

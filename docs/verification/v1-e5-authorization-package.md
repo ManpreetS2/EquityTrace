@@ -87,6 +87,7 @@ The same schema, statement, case list and current `harness_sha256` are printed u
 | `authorized_by` | non-empty and not a placeholder (rejects `<`, `>`, and the words `OWNER`, `TODO`, `FILL` case-insensitively — same rule as E4) |
 | `authorized_at` / `expires_at` | timezone-aware ISO-8601; `authorized_at <= now < expires_at`; window at most 7 days |
 | Environment | no `EQUITYTRACE_*`, `FILINGEDGE_*`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONINSPECT` (same list as E4; workers inherit this environment) |
+| Platform | not native Windows: the venv launcher starts the worker as a child, so the killed pid would not be the worker's. Use Linux |
 
 ---
 
