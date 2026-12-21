@@ -60,7 +60,7 @@ def plan() -> dict:
             "accepted_repair_sha": PRODUCTION_SHA,
             "meaning": (
                 "tree ids of src/equitytrace, uv.lock and pyproject.toml "
-                "must equal the accepted E2 repair"
+                "must equal the accepted production code"
             ),
         },
         "guest_platform": (
@@ -218,6 +218,7 @@ def main() -> int:
                     load_json(args.review / "deterministic-seeds.json"),
                     Corpus(args.snapshot, load_json(args.review / "coverage.json")),
                 ),
+                diagnostic_index=True,
             )
         except ExecutionRefused as error:
             print(f"ExecutionRefused: {error}", file=sys.stderr)

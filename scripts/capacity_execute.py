@@ -37,6 +37,7 @@ from capacity_evidence import (
     ensure_outside_repository,
     verify_evidence,
 )
+from capacity_reads import INDEX_FIRST_SCAN_MAX_COUNT
 from capacity_split import WorkerExecutor
 from capacity_transport import network_blocked
 from qualify_sec_memory import process_memory
@@ -355,7 +356,7 @@ def run_authorized(
     guest_probe: Callable[[], dict] = read_guest_facts,
     environ: dict[str, str] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    diagnostic_index: bool = False,
+    diagnostic_index: bool = True,
     executor_factory: Callable[..., object] | None = None,
 ) -> dict:
     checked = preflight(
@@ -407,6 +408,10 @@ def run_authorized(
             "network": "blocked in controller and worker",
             "retries": 0,
             "process_termination_executed": False,
+            "index_first_read": {
+                "index_scan_max_count": INDEX_FIRST_SCAN_MAX_COUNT if diagnostic_index else None,
+                "scope": "profiled verification read connection only; production unchanged",
+            },
             "controller_memory_at_start": process_memory(),
         },
     )

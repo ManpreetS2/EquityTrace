@@ -360,6 +360,7 @@ def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path,
     out_ok = tmp_path / "out-run"
     auth_path.write_text(json.dumps(_auth_doc(out_ok, head="a" * 40, now=now)))
     seen_started: list[float | None] = []
+    seen_index: list[bool] = []
 
     class FakeIndependentExecutor:
         independent_measurement = True
@@ -368,6 +369,7 @@ def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path,
         def __init__(self, spec, directory, diagnostic_index=False, executor=None):
             self.spec = spec
             self.directory = directory
+            seen_index.append(diagnostic_index)
 
         def run(self, started=None):
             seen_started.append(started)
@@ -392,6 +394,11 @@ def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path,
     assert summary["stopped_after"] == execute.FROZEN_CASE_IDS[1]
     assert summary["not_run"] == execute.FROZEN_CASE_IDS[2:]
     assert len(seen_started) == 2 and all(isinstance(s, float) for s in seen_started)
+    # The real run raises the index-use limit for the profiled first read of every case, and
+    # records it; without it every frozen issuer above 2,048 facts would be inconclusive.
+    assert seen_index == [True, True]
+    recorded = json.loads((out_ok / "execution.json").read_text())["index_first_read"]
+    assert recorded["index_scan_max_count"] == 1_000_000
     sums = (out_ok / "SHA256SUMS").read_text().splitlines()
     inv = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in sums}
     assert "authorization.json" in inv and "matrix-result.json" in inv and "execution.json" in inv
