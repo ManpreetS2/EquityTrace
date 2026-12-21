@@ -587,6 +587,7 @@ def test_only_real_bytecode_caches_are_exempt_from_the_pin(mods, tmp_path, monke
         path.write_text("x = 1\n")
         identity = pin.production_identity(repository)
         assert identity["pin_matches"] is False, path
-        assert str(path.relative_to(repository)) in identity["untracked_production_files"], path
+        relative = path.relative_to(repository).as_posix()
+        assert relative in identity["untracked_production_files"], path
         path.unlink()
         assert pin.production_identity(repository)["pin_matches"] is True, path
