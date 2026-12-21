@@ -13,7 +13,32 @@ import duckdb
 # TIMESTAMPTZ columns into Python, even though application code uses zoneinfo.
 logger = logging.getLogger(__name__)
 
-SCHEMA_SQL = """
+# One SEC filing can name several issuers (for example an ownership report filed under both the
+# holder and the company), so the accession number alone does not identify a row.
+_FILINGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS filings (
+    accession_number VARCHAR NOT NULL,
+    cik VARCHAR NOT NULL,
+    form VARCHAR NOT NULL,
+    filing_date DATE NOT NULL,
+    report_date DATE,
+    acceptance_datetime TIMESTAMPTZ,
+    available_at TIMESTAMPTZ NOT NULL,
+    primary_document VARCHAR,
+    file_number VARCHAR,
+    film_number VARCHAR,
+    is_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
+    is_inline_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
+    source_url VARCHAR,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (cik, accession_number),
+    FOREIGN KEY (cik) REFERENCES issuers(cik)
+);
+"""
+
+SCHEMA_SQL = (
+    """
 CREATE TABLE IF NOT EXISTS issuers (
     cik VARCHAR PRIMARY KEY,
     legal_name VARCHAR NOT NULL,
@@ -38,25 +63,9 @@ CREATE TABLE IF NOT EXISTS securities (
     FOREIGN KEY (cik) REFERENCES issuers(cik)
 );
 
-CREATE TABLE IF NOT EXISTS filings (
-    accession_number VARCHAR PRIMARY KEY,
-    cik VARCHAR NOT NULL,
-    form VARCHAR NOT NULL,
-    filing_date DATE NOT NULL,
-    report_date DATE,
-    acceptance_datetime TIMESTAMPTZ,
-    available_at TIMESTAMPTZ NOT NULL,
-    primary_document VARCHAR,
-    file_number VARCHAR,
-    film_number VARCHAR,
-    is_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
-    is_inline_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
-    source_url VARCHAR,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (cik) REFERENCES issuers(cik)
-);
-
+"""
+    + _FILINGS_TABLE_SQL
+    + """
 CREATE TABLE IF NOT EXISTS financial_facts (
     fact_id VARCHAR PRIMARY KEY,
     cik VARCHAR NOT NULL,
@@ -99,6 +108,7 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
 
 CREATE INDEX IF NOT EXISTS idx_securities_cik ON securities(cik);
 CREATE INDEX IF NOT EXISTS idx_securities_ticker ON securities(ticker);
+CREATE INDEX IF NOT EXISTS idx_filings_accession ON filings(accession_number);
 CREATE INDEX IF NOT EXISTS idx_filings_cik ON filings(cik);
 CREATE INDEX IF NOT EXISTS idx_filings_form ON filings(form);
 CREATE INDEX IF NOT EXISTS idx_filings_available_at ON filings(available_at);
@@ -360,6 +370,7 @@ CREATE INDEX IF NOT EXISTS idx_portfolio_rebalances_run ON portfolio_rebalances(
 CREATE INDEX IF NOT EXISTS idx_portfolio_transitions_run ON portfolio_weight_transitions(run_id);
 CREATE INDEX IF NOT EXISTS idx_portfolio_equity_run ON portfolio_equity(run_id);
 """
+)
 
 
 class Database:
@@ -396,6 +407,7 @@ class Database:
             _ensure_market_child_tables_without_fk(conn)
             _ensure_market_instrument_metadata_confirmed(conn)
             _ensure_factor_values_market_input(conn)
+            _ensure_filings_issuer_key(conn)
             conn.execute(
                 """
                 INSERT INTO schema_migrations (version, notes)
@@ -482,7 +494,69 @@ class Database:
                     "Verified stock-split events and coverage for split-safe market cap",
                 ],
             )
+            conn.execute(
+                """
+                INSERT INTO schema_migrations (version, notes)
+                VALUES (?, ?)
+                ON CONFLICT (version) DO NOTHING
+                """,
+                [
+                    "1.0.0-b",
+                    "Key filings by issuer and accession number so shared filings are kept",
+                ],
+            )
         logger.info("Initialized DuckDB schema at %s", self.path)
+
+
+_FILINGS_COLUMNS = (
+    "accession_number, cik, form, filing_date, report_date, acceptance_datetime, available_at, "
+    "primary_document, file_number, film_number, is_xbrl, is_inline_xbrl, source_url, "
+    "created_at, updated_at"
+)
+_FILINGS_INDEXES = {
+    "idx_filings_accession": "accession_number",
+    "idx_filings_cik": "cik",
+    "idx_filings_form": "form",
+    "idx_filings_available_at": "available_at",
+}
+
+
+def _ensure_filings_issuer_key(conn: duckdb.DuckDBPyConnection) -> None:
+    """Rebuild filings tables keyed by accession number alone; all rows are kept.
+
+    The rebuild is one transaction: any failure leaves the original table in place.
+    """
+    row = conn.execute(
+        """
+        SELECT constraint_column_names FROM duckdb_constraints()
+        WHERE database_name = current_database() AND schema_name = 'main'
+          AND table_name = 'filings' AND constraint_type = 'PRIMARY KEY'
+        """
+    ).fetchone()
+    if row is not None and list(row[0]) == ["cik", "accession_number"]:
+        return
+    # DuckDB 1.5 cannot replay this DROP TABLE from its write-ahead log, so a crash after COMMIT
+    # would leave a file that no longer opens. A zero threshold makes COMMIT write the database
+    # file itself instead of leaving the change in the log. That only works while no other
+    # connection in this process has an open transaction, so upgrade before opening any.
+    conn.execute("SET checkpoint_threshold = '0KB'")
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        conn.execute(f"CREATE TEMP TABLE filings_rekey AS SELECT {_FILINGS_COLUMNS} FROM filings")
+        conn.execute("DROP TABLE filings")
+        conn.execute(_FILINGS_TABLE_SQL)
+        conn.execute(
+            f"INSERT INTO filings ({_FILINGS_COLUMNS}) SELECT {_FILINGS_COLUMNS} FROM filings_rekey"
+        )
+        for index, column in _FILINGS_INDEXES.items():
+            conn.execute(f"CREATE INDEX {index} ON filings({column})")
+        conn.execute("DROP TABLE filings_rekey")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("RESET checkpoint_threshold")
 
 
 def _ensure_factor_values_market_input(conn: duckdb.DuckDBPyConnection) -> None:

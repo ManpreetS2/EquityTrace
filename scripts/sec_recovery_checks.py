@@ -19,7 +19,7 @@ OTHER = "0000888888"
 TABLE_KEYS = {
     "issuers": "cik",
     "securities": "ticker, cik",
-    "filings": "accession_number",
+    "filings": "accession_number, cik",
     "financial_facts": "fact_id",
     "ingestion_runs": "run_id",
 }

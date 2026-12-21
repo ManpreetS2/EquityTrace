@@ -10,8 +10,10 @@ from __future__ import annotations
 import importlib
 import json
 import socket
+from dataclasses import replace
 from pathlib import Path
 
+import duckdb
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -30,6 +32,33 @@ def mods(monkeypatch):
         "qualify_sec_capacity",
     )
     return type("Mods", (), {n: importlib.import_module(n) for n in names})
+
+
+@pytest.mark.parametrize("higher_cik_first", [False, True])
+def test_oracle_matches_when_two_issuers_share_an_accession(mods, tmp_path, higher_cik_first):
+    spec = mods.capacity_corpus.mini_cases(history_rows=20)[0]
+    shared = "0000999999-26-000001"  # one SEC filing listed by both background issuers
+
+    def sharing(source):
+        own = f"{source.cik}-26-000001".encode()
+        return replace(
+            source,
+            primary=lambda op: source.primary(op).replace(own, shared.encode()),
+            facts=lambda op: source.facts(op).replace(own, shared.encode()),
+        )
+
+    background = tuple(
+        sorted(map(sharing, spec.background), key=lambda s: s.cik, reverse=higher_cik_first)
+    )
+    spec = replace(spec, background=background)
+    result = mods.capacity_adapter.CaseRunner(spec, tmp_path / "case", diagnostic_index=True).run()
+    assert result["failure"] is None, result
+    assert result["status"] == "passed"
+    with duckdb.connect(str(next((tmp_path / "case").rglob("*.duckdb"))), read_only=True) as conn:
+        ciks = conn.execute(
+            "SELECT cik FROM filings WHERE accession_number = ? ORDER BY cik", [shared]
+        ).fetchall()
+    assert ciks == [("0000111111",), ("0000222222",)]
 
 
 @pytest.mark.parametrize(

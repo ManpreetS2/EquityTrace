@@ -103,7 +103,7 @@ COLUMNS = {
 ORDER_BY = {
     "issuers": "cik",
     "securities": "ticker, cik",
-    "filings": "accession_number",
+    "filings": "accession_number, cik",
     "financial_facts": "fact_id",
     "ingestion_runs": "run_id",
 }
@@ -443,8 +443,9 @@ class ExpectedState:
                 for row in getattr(publication, attribute):
                     yield (*row, publication.created, publication.updated)
 
+            # Issuers can share an accession number: order those rows by CIK, as the database does.
             yield from heapq.merge(
-                *(stream(p) for p in self.publications.values()), key=lambda row: row[0]
+                *(stream(p) for p in self.publications.values()), key=lambda row: (row[0], row[1])
             )
 
     def digest_issuer(self, table: str, cik: str) -> dict:

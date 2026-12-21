@@ -75,7 +75,7 @@ def render(service: DemoService) -> None:
     for symbol, provenance in detail.provenance.items():
         with st.expander(f"Raw signal provenance for {symbol} (as stored)"):
             st.json(provenance, expanded=1)
-    filings = service.filings_by_accession(detail.accessions)
+    filings = service.source_filings(detail.source_filings)
     if filings:
         st.subheader("Source filings and when they became public")
         decision_at = rebalance.decision_at
