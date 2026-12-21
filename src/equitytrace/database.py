@@ -537,7 +537,8 @@ def _ensure_filings_issuer_key(conn: duckdb.DuckDBPyConnection) -> None:
         return
     # DuckDB 1.5 cannot replay this DROP TABLE from its write-ahead log, so a crash after COMMIT
     # would leave a file that no longer opens. A zero threshold makes COMMIT write the database
-    # file itself instead of leaving the change in the log.
+    # file itself instead of leaving the change in the log. That only works while no other
+    # connection in this process has an open transaction, so upgrade before opening any.
     conn.execute("SET checkpoint_threshold = '0KB'")
     conn.execute("BEGIN TRANSACTION")
     try:
