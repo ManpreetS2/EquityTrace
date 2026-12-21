@@ -269,7 +269,7 @@ def test_every_decision_used_only_evidence_public_at_its_decision_time(
     seen_years: set[str] = set()
     for rebalance in result.rebalances:
         detail = decision_detail(rebalance)
-        for filing in service.filings_by_accession(detail.accessions):
+        for filing in service.filings_by_accession(detail.accessions, tuple(detail.provenance)):
             assert filing.available_at <= rebalance.decision_at, filing.accession
         seen_years.update(str(row["Report period"]) for row in detail.rows)
         # A decision uses a fiscal year only after its 10-K could have been read.

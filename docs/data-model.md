@@ -26,7 +26,7 @@ An issuer is **not** a ticker. Share classes and secondary listings are modeled 
 
 ### issuers / securities / filings / financial_facts / ingestion_runs
 
-Unchanged from v0.1. Facts still preserve original `taxonomy` + `concept`.
+Facts still preserve original `taxonomy` + `concept`.
 
 ### schema_migrations
 
@@ -34,7 +34,12 @@ Records applied logical schema versions. Initialization is idempotent via
 `CREATE TABLE IF NOT EXISTS` plus `ON CONFLICT DO NOTHING`.
 
 Current labels: `0.2.0`, `0.3.0-a` (legacy alias `0.3.0a`), `0.3.0-a1`,
-`0.3.0-a2`, `0.3.0-b`, `0.3.0-c`, `1.0.0-a` (stock-split events + coverage).
+`0.3.0-a2`, `0.3.0-b`, `0.3.0-c`, `1.0.0-a` (stock-split events + coverage), `1.0.0-b` (filings keyed
+by issuer and accession number).
+
+`filings` is keyed by `(cik, accession_number)`: one SEC filing can name several
+issuers, and each issuer keeps its own row. `equitytrace init-db` rebuilds older
+tables in one transaction and keeps every row.
 
 ### factor_runs
 

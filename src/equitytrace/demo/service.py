@@ -532,16 +532,25 @@ class DemoService:
             for f in sorted(filings, key=lambda item: item.available_at)
         ]
 
-    def filings_by_accession(self, accessions: tuple[str, ...]) -> list[FilingRow]:
-        if not accessions:
+    def filings_by_accession(
+        self, accessions: tuple[str, ...], tickers: tuple[str, ...]
+    ) -> list[FilingRow]:
+        """One row per accession, as filed by the given tickers' issuers.
+
+        Other issuers can share an accession number, so it never identifies a filing alone.
+        """
+        if not accessions or not tickers:
             return []
         placeholders = ", ".join("?" for _ in accessions)
+        ticker_placeholders = ", ".join("?" for _ in tickers)
         with self._session(read_only=True) as conn:
             rows = conn.execute(
                 f"SELECT accession_number, form, filing_date, report_date, available_at, "
                 f"source_url FROM filings WHERE accession_number IN ({placeholders}) "
+                f"AND cik IN (SELECT cik FROM securities WHERE ticker IN ({ticker_placeholders})) "
+                f"QUALIFY row_number() OVER (PARTITION BY accession_number ORDER BY cik) = 1 "
                 f"ORDER BY available_at, accession_number",
-                list(accessions),
+                [*accessions, *tickers],
             ).fetchall()
         return [
             FilingRow(

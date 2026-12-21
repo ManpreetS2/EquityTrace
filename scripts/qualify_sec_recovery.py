@@ -259,7 +259,7 @@ def domain_state(conn):
     for table, key in (
         ("issuers", "cik"),
         ("securities", "ticker,cik"),
-        ("filings", "accession_number"),
+        ("filings", "accession_number, cik"),
         ("financial_facts", "fact_id"),
     ):
         columns = [

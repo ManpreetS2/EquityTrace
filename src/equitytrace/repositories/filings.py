@@ -55,7 +55,7 @@ class FilingsRepository:
         self._conn = conn
 
     def upsert_many(self, filings: list[Filing]) -> None:
-        """Insert or update filings by accession number."""
+        """Insert or update filings by issuer and accession number."""
         if not filings:
             return
         now = datetime.now(UTC)
@@ -71,8 +71,7 @@ class FilingsRepository:
         upsert_sql = (
             insert_sql
             + """
-            ON CONFLICT (accession_number) DO UPDATE SET
-                cik = excluded.cik,
+            ON CONFLICT (cik, accession_number) DO UPDATE SET
                 form = excluded.form,
                 filing_date = excluded.filing_date,
                 report_date = excluded.report_date,
