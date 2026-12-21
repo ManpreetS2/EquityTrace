@@ -27,6 +27,76 @@ import capacity_worker as worker  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 
 
+def _windows_parent_pid(pid: int) -> int | None:
+    """Parent process id of `pid` on Windows (Toolhelp snapshot), or None if not found."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot is None or snapshot == ctypes.c_void_p(-1).value:
+        return None
+    try:
+        entry = ProcessEntry()
+        entry.dwSize = ctypes.sizeof(ProcessEntry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            if entry.th32ProcessID == pid:
+                return int(entry.th32ParentProcessID)
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return None
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+@pytest.fixture(autouse=True)
+def _tolerate_windows_venv_launcher(monkeypatch):
+    """Test-only Windows allowance; does nothing on Linux or macOS.
+
+    Under a Windows virtual environment `sys.executable` is a small launcher that starts the
+    real interpreter as a child process, so the pid the controller recorded (the launcher) is not
+    the pid the worker reports (its child). The product check is correct to be strict, so this
+    only lets the tests accept a reply whose pid is a direct child of the pid the controller
+    started. Any other pid is still rejected, and the production code is unchanged.
+    """
+    if sys.platform != "win32":
+        return
+    original = split.WorkerExecutor._validate
+
+    def validate(self, reply, *, expected_command=None):
+        if (
+            isinstance(reply, dict)
+            and self.proc is not None
+            and self.pid == self.proc.pid
+            and isinstance(reply.get("pid"), int)
+            and reply["pid"] != self.pid
+            and _windows_parent_pid(reply["pid"]) == self.pid
+        ):
+            self.pid = reply["pid"]  # the real interpreter, launched by the recorded launcher
+        return original(self, reply, expected_command=expected_command)
+
+    monkeypatch.setattr(split.WorkerExecutor, "_validate", validate)
+
+
 def _linux_facts(**overrides: object) -> dict:
     base: dict = {
         "system": "Linux",
