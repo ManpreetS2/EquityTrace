@@ -117,5 +117,5 @@ stops the case with zero retries, an unregistered URL and any socket connection 
   memory must be measured then. The gate arithmetic is implemented and tested; its meaning at scale is not yet qualified.
 * **Guest platform** is owner-deferred. The 4-GiB guest, swap-disabled evidence and VM identity are not captured here.
 * **Repair SHA.** The adapter runs the production code in the checkout it is launched from and now refuses to call a self-check
-  passed unless that code is `240d3c0`'s. It must be re-pinned if ingestion or reconciliation changes again.
+  passed unless that code is the pinned production code (`240d3c0`'s at the time of this note; `0d77ac3`'s after the 2026-12-20 re-pin). It must be re-pinned if ingestion or reconciliation changes again.
 * **JPM and XOM continuity** are excluded exactly as the frozen design states. No data was reacquired or invented.

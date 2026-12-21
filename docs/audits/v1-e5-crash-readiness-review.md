@@ -1,5 +1,11 @@
 # E5 — crash-qualification readiness review and authorization packet
 
+> **Superseded by the `0d77ac3` re-pin (2026-12-20, EquityTrace #59).** This review is preserved as historical evidence. The production pin it names
+> (E2 repair `240d3c0`, `src_tree` `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`) is the OLD pin. The current pin is `0d77ac3b23e89af010eacf56a890edf40761676a`
+> (E2 repair plus the batched filings insert) with `src_tree` `a2bb5a618064d93d57acd1efd527e26f931dfbbb`. Wherever this document says `240d3c0` or
+> `6d43cdb…` as the pin, read the current pin; a crash campaign must be bound to `0d77ac3`. Crash execution remains NOT RUN and NOT AUTHORIZED.
+
+
 **Status: NORMAL CONTROLS ONLY. Crash execution NOT RUN and NOT AUTHORIZED.**
 No process was terminated, no `--execute-authorized` mode was invoked, and no capacity run occurred.
 
@@ -84,22 +90,22 @@ the controls prove; 4 and 5 affect how the future campaign should be read.
    `reconcile_interrupted_runs` already raise `IngestionOutcomeUnknown` on contradictory or ambiguous
    views at the reviewed base (`src/equitytrace/repositories/ingestion.py`). The harness's retry stage
    calls `reconcile_run`, so a campaign against a candidate without that guard would not be meaningful.
-   The pinned production code is the accepted E2 repair `240d3c0`, not `5d26ab0`. If the production owner
+   The pinned production code was the accepted E2 repair `240d3c0` at review time (now `0d77ac3`, see the banner above), not `5d26ab0`. If the production owner
    changes ingestion or reconciliation, the whole campaign is re-pinned.
 
 ## 4. Preconditions checklist (all must hold before any authorization request)
 
-1. The repaired production candidate is frozen: accepted E2 repair `240d3c0f8b4d04b9f1d667e73b16b15b445820ac` (PR #42), whose
-   `src/equitytrace` tree id is `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`.
-2. The harness is run from a clean checkout whose head is `240d3c0f8b4d04b9f1d667e73b16b15b445820ac` or a descendant of it,
+1. The repaired production candidate is frozen: the current pin `0d77ac3b23e89af010eacf56a890edf40761676a` (accepted E2 repair PR #42 `240d3c0` plus the batched filings insert), whose
+   `src/equitytrace` tree id is `a2bb5a618064d93d57acd1efd527e26f931dfbbb` (superseded old pin: `240d3c0f…`, tree `6d43cdbd…`).
+2. The harness is run from a clean checkout whose head is `0d77ac3b23e89af010eacf56a890edf40761676a` or a descendant of it,
    `git status --porcelain` is empty, and the recorded `environment.json.git` shows `dirty=false`,
-   `head` equal to the reviewed harness commit, and `src_tree` equal to `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`. Harness-only commits
+   `head` equal to the reviewed harness commit, and `src_tree` equal to `a2bb5a618064d93d57acd1efd527e26f931dfbbb`. Harness-only commits
    on top of the repair do not change `src_tree`; any change to production code does, and re-pins the campaign.
 3. `uv sync --all-groups --locked` succeeds from the pinned `uv.lock`. Record its SHA-256 (already in
    `environment.json.source_sha256["uv.lock"]`).
 4. The campaign platform is chosen by the owner (section 5) and is not this Mac.
 5. A fresh normal control on that platform and commit has passed with a new output path.
-6. An independent reviewer (CODDEX) has accepted this packet and the harness diff on top of `240d3c0`.
+6. An independent reviewer (CODDEX) has accepted this packet and the harness diff on top of `0d77ac3` (originally reviewed on `240d3c0`).
 7. The owner has given explicit written authorization for process termination (section 6).
 
 ## 5. Platform
@@ -112,7 +118,7 @@ disposable-path rule applies on every platform: a new, empty directory outside t
 
 ## 6. Exact campaign packet (NOT AUTHORIZED)
 
-From a clean checkout of the reviewed harness commit (a descendant of `240d3c0` with the pinned `src_tree`) on the owner-selected platform:
+From a clean checkout of the reviewed harness commit (a descendant of `0d77ac3` with the pinned `src_tree`) on the owner-selected platform:
 
 ```
 uv sync --all-groups --locked
@@ -135,7 +141,7 @@ at most six worker terminations. It stops on the first failed observation.
 **Authorization text the owner must supply** (a template; filling it in is the owner's decision, not mine):
 
 > I authorize one invocation of `qualify_sec_recovery.py --execute-authorized` against harness commit
-> `<HARNESS_SHA>` (production `src_tree` `6d43cdb…`, E2 repair `240d3c0`) on `<PLATFORM>`, writing to new directory `<NEW_DIR_B>`, terminating at most six
+> `<HARNESS_SHA>` (production `src_tree` `a2bb5a6…`, pin `0d77ac3`) on `<PLATFORM>`, writing to new directory `<NEW_DIR_B>`, terminating at most six
 > disposable synthetic worker processes. I understand the call-adjacent arm may be INCONCLUSIVE and
 > that no retry will be run without a new authorization.
 
