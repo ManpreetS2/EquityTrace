@@ -37,6 +37,11 @@ ORDER_BY = {
 TABLES = tuple(ORDER_BY)
 PUBLICATION_TABLES = ("issuers", "securities", "filings", "financial_facts")
 INDEX_FIRST_SQL = "SELECT * FROM financial_facts WHERE cik = ? ORDER BY fact_id"
+# DuckDB only plans an index scan for at most 2,048 matching rows (or 0.1% of the table) by
+# default, and every frozen issuer except XOM has more facts than that. The profiled first read
+# raises the limit on this verification connection only, so the check observes whether the CIK
+# index is usable at all; production code and its connections are never tuned.
+INDEX_FIRST_SCAN_MAX_COUNT = 1_000_000
 
 
 class TracedConnection:
@@ -95,7 +100,7 @@ def read_state(database: Path, request: dict) -> dict:
             profile.parent.mkdir(parents=True, exist_ok=True)
             conn.execute("PRAGMA enable_profiling='json'")
             if request["diagnostic_index"]:
-                conn.execute("SET index_scan_max_count=1000000")
+                conn.execute(f"SET index_scan_max_count={INDEX_FIRST_SCAN_MAX_COUNT}")
             result["first_read"] = profiled_query(conn, INDEX_FIRST_SQL, [target], profile)
             nodes = index_nodes(json.loads(profile.read_text()))
             result["index_plan"] = (

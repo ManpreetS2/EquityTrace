@@ -9,6 +9,44 @@ import duckdb
 
 from equitytrace.models import Filing
 
+# Keep this positional mapping identical to the persisted row below and the schema.
+_FILING_COLUMN_TYPES = (
+    ("accession_number", "VARCHAR"),
+    ("cik", "VARCHAR"),
+    ("form", "VARCHAR"),
+    ("filing_date", "DATE"),
+    ("report_date", "DATE"),
+    ("acceptance_datetime", "TIMESTAMPTZ"),
+    ("available_at", "TIMESTAMPTZ"),
+    ("primary_document", "VARCHAR"),
+    ("file_number", "VARCHAR"),
+    ("film_number", "VARCHAR"),
+    ("is_xbrl", "BOOLEAN"),
+    ("is_inline_xbrl", "BOOLEAN"),
+    ("source_url", "VARCHAR"),
+    ("created_at", "TIMESTAMPTZ"),
+    ("updated_at", "TIMESTAMPTZ"),
+)
+_BATCH_INSERT_SQL = (
+    "INSERT INTO filings ("
+    + ", ".join(name for name, _ in _FILING_COLUMN_TYPES)
+    + ") SELECT "
+    + ", ".join(f"UNNEST(CAST(? AS {sql_type}[]))" for _, sql_type in _FILING_COLUMN_TYPES)
+)
+
+
+def _insert_filing_columns(conn: duckdb.DuckDBPyConnection, columns: list[list[object]]) -> None:
+    """Insert one bounded batch; unequal lists must never be padded with NULLs."""
+    if len(columns) != len(_FILING_COLUMN_TYPES) or any(
+        not isinstance(column, list) for column in columns
+    ):
+        raise ValueError("Filing batch requires exactly 15 column arrays")
+    size = len(columns[0])
+    if size > 500 or any(len(column) != size for column in columns):
+        raise ValueError("Filing column arrays must have equal lengths of at most 500")
+    if size:
+        conn.execute(_BATCH_INSERT_SQL, columns)
+
 
 class FilingsRepository:
     """Read/write access to the filings table."""
@@ -50,10 +88,13 @@ class FilingsRepository:
             """
         )
 
-        sql = upsert_sql
-        if len(ciks) == 1:
+        # Replacing one issuer's filings (the company-ingest path) inserts typed column arrays:
+        # row-wise executemany inside the snapshot transaction made DuckDB hold ~0.3 MiB per
+        # filing until COMMIT (about 830 MiB resident for 4,536 filings), which alone took the
+        # ingest worker past 1 GiB.
+        replace_issuer = len(ciks) == 1
+        if replace_issuer:
             self._conn.execute("DELETE FROM filings WHERE cik = ?", [next(iter(ciks))])
-            sql = insert_sql
         for batch in batched(filings, 500):
             rows: list[list[object]] = [
                 [
@@ -75,7 +116,13 @@ class FilingsRepository:
                 ]
                 for filing in batch
             ]
-            self._conn.executemany(sql, rows)
+            if replace_issuer:
+                # Only batch-sized references are transposed; no whole-payload copy.
+                _insert_filing_columns(
+                    self._conn, [list(column) for column in zip(*rows, strict=True)]
+                )
+            else:
+                self._conn.executemany(upsert_sql, rows)
 
     def list_for_ticker(
         self,

@@ -120,6 +120,26 @@ def test_created_at_tamper_on_a_previous_run_is_detected(mods, tmp_path):
         runner.verify("again", (now, now), target_cik=None, profiles=tmp_path / "profiles")
 
 
+def test_first_read_needs_the_raised_index_limit_above_2048_target_facts(mods, tmp_path):
+    """E4 rehearsal finding: DuckDB plans an index scan for at most 2,048 matching rows by
+    default, so a target with more facts reads by full scan and the case is INCONCLUSIVE. The
+    raised limit on the profiled verification read lets the same case observe the index."""
+    spec = mods.capacity_corpus.mini_cases(history_rows=20)[0]  # 2,100 target facts
+    default = mods.capacity_adapter.CaseRunner(spec, tmp_path / "default").run()
+    assert default["status"] == "inconclusive"
+    assert default["index_plan_absent_for"] == [
+        "initial",
+        "identical",
+        "changed_value",
+        "rollback",
+        "retry",
+    ]
+    raised = mods.capacity_adapter.CaseRunner(
+        spec, tmp_path / "raised", diagnostic_index=True
+    ).run()
+    assert raised["status"] == "passed" and raised["index_plan_absent_for"] == []
+
+
 def test_gates_fail_on_breach_and_missing_evidence_is_inconclusive(mods, tmp_path):
     spec = mods.capacity_corpus.mini_cases(history_rows=20)[0]
     tight = mods.capacity_adapter.CaseRunner(
@@ -483,7 +503,7 @@ def test_this_checkout_runs_the_accepted_e2_production_code(mods):
     identity = pin.production_identity(SCRIPTS.parent)
     if identity["head"] is None:
         pytest.skip("not a git checkout")
-    assert identity["pinned_production_sha"] == "240d3c0f8b4d04b9f1d667e73b16b15b445820ac"
+    assert identity["pinned_production_sha"] == "0d77ac3b23e89af010eacf56a890edf40761676a"
     assert identity["pin_matches"], identity
     assert (
         mods.qualify_sec_capacity.plan()["production_code_target"]["accepted_repair_sha"]
