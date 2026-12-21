@@ -31,6 +31,12 @@ REASONS: dict[str, str] = {
         f"need {REQUIRED_RETURNS + 1} common daily closes (about {REQUIRED_RETURNS} returns) "
         "for every selected name before the decision time."
     ),
+    "non_finite_returns": (
+        "A return used for the weighting was not a finite number, so no weights were formed."
+    ),
+    "sigma_overflow": (
+        "The returns were too large to compute a volatility from, so no weights were formed."
+    ),
     "target_support_missing": (
         "A selected security has no price bar on the target-effective session."
     ),

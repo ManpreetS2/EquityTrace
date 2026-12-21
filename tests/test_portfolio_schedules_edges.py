@@ -372,3 +372,9 @@ def test_inverse_vol_weights_sum_to_one() -> None:
     weights = inverse_volatility(_matrix({"AAA": (0.01, -0.01, 0.02), "BBB": (0.02, -0.02, 0.04)}))
     assert sum(weights.values()) == pytest.approx(1.0)
     assert weights["AAA"] == pytest.approx(2.0 * weights["BBB"])
+
+
+def test_every_inverse_volatility_failure_code_has_a_demo_explanation() -> None:
+    from equitytrace.demo.explain import REASONS
+
+    assert {"baseline_unavailable", "non_finite_returns", "sigma_overflow"} <= set(REASONS)

@@ -216,6 +216,7 @@ def _section_performance(result: BacktestResult, *, success: bool) -> str:
         # research performance. Stored metrics remain available in JSON export.
         return _section(
             "Performance summary",
+            f'<p class="hypothetical">{HYPOTHETICAL_NOTICE}</p>'
             '<p class="data-unavailable">Performance metrics are unavailable '
             "for this non-successful research result "
             f"(status=<strong>{_esc(result.status.value)}</strong>"
