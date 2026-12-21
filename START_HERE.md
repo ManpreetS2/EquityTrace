@@ -43,6 +43,12 @@ The SEC requires an identifying User-Agent for EDGAR fair access. Tests do **not
 Legacy `FILINGEDGE_*` variables still work temporarily when the matching
 `EQUITYTRACE_*` variable is unset.
 
+Run every command in this guide from the repository root (the folder that
+contains `.env`). `.env` and the default `data/` paths are resolved relative to
+the current folder. From any other folder, `.env` is silently ignored (you see
+`EQUITYTRACE_SEC_EMAIL is required`) and a new empty `data/` folder is created
+there.
+
 To keep using an older local database path without moving files:
 
 ```text

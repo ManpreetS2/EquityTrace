@@ -249,6 +249,7 @@ def test_unavailable_and_failed_reports_do_not_imply_success() -> None:
     assert "factor_universe_too_small" in html_u
     assert ADJUSTED_HISTORY_WARNING in html_u
     assert "Performance metrics are unavailable for this non-successful" in html_u
+    assert "hypothetical, backtested research results" in html_u
     assert 'class="metric-grid"' not in html_u
     assert 'class="metric-card"' not in html_u
     assert "Final NAV" not in html_u
@@ -258,6 +259,7 @@ def test_unavailable_and_failed_reports_do_not_imply_success() -> None:
     assert "future_signal" in html_f
     assert "Audit passed: <strong>False</strong>" in html_f
     assert "Performance metrics are unavailable for this non-successful" in html_f
+    assert "hypothetical, backtested research results" in html_f
     assert 'class="metric-grid"' not in html_f
     assert 'class="metric-card"' not in html_f
     assert "0.0000%" not in html_f
