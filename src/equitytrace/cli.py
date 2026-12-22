@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -102,6 +103,12 @@ def _load_settings() -> Settings:
 def _user_error(message: str, code: int = 1) -> None:
     err_console.print(f"[bold red]Error:[/bold red] {message}")
     raise typer.Exit(code)
+
+
+def _positive_market_cap(value: float | None) -> float | None:
+    if value is not None and not (math.isfinite(value) and value > 0):
+        raise typer.BadParameter("must be a positive number.")
+    return value
 
 
 @app.callback()
@@ -490,6 +497,7 @@ def factor_cmd(
         float | None,
         typer.Option(
             "--market-cap",
+            callback=_positive_market_cap,
             help=(
                 "Optional market-cap override for valuation factors. "
                 "Stored PIT market cap is used when omitted."
@@ -586,6 +594,7 @@ def factors_cmd(
         float | None,
         typer.Option(
             "--market-cap",
+            callback=_positive_market_cap,
             help=(
                 "Optional market-cap override for valuation factors. "
                 "Stored PIT market cap is used when omitted."
