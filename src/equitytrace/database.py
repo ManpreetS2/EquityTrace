@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import duckdb
@@ -373,6 +374,33 @@ CREATE INDEX IF NOT EXISTS idx_portfolio_equity_run ON portfolio_equity(run_id);
 )
 
 
+# One writable open at a time, so no thread sees a database before it has been made safe.
+_OPEN_LOCK = threading.Lock()
+
+
+def _secure_replayed_log(conn: duckdb.DuckDBPyConnection) -> None:
+    """CHECKPOINT a newly loaded database before anything else can lose replayed index entries.
+
+    DuckDB 1.5 replays a left-over ``.wal`` when it loads a database, and the next checkpoint
+    (the one on close included) drops the replayed index entries unless the indexes were read
+    first; a CHECKPOINT issued first keeps them.
+    """
+    try:
+        # connect() turns this setting off for the whole loaded database, so the default means
+        # that no earlier connect() has secured it. Later connections must not CHECKPOINT:
+        # another one may have a write transaction open.
+        row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+        if row is not None and row[0]:
+            conn.execute("CHECKPOINT")
+    except BaseException:
+        # Closing would checkpoint again and lose the entries: leave the log for the next open.
+        # After a fatal error DuckDB refuses the PRAGMA, and also writes nothing on close.
+        with suppress(duckdb.Error):
+            conn.execute("PRAGMA disable_checkpoint_on_shutdown")
+        conn.close()
+        raise
+
+
 class Database:
     """Thin wrapper around a DuckDB database file."""
 
@@ -381,11 +409,14 @@ class Database:
 
     def connect(self, *, read_only: bool = False) -> duckdb.DuckDBPyConnection:
         """Open a new DuckDB connection. Caller owns and must close it."""
-        if not read_only:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = duckdb.connect(str(self.path), read_only=read_only)
-        # Reduce DuckDB peak memory during large Company Facts upserts.
-        if not read_only:
+        if read_only:
+            # Read-only replays the log in memory and never writes the database.
+            return duckdb.connect(str(self.path), read_only=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _OPEN_LOCK:
+            conn = duckdb.connect(str(self.path))
+            _secure_replayed_log(conn)
+            # Reduce DuckDB peak memory during large Company Facts upserts.
             conn.execute("SET preserve_insertion_order=false")
             conn.execute("SET threads=2")
         return conn
