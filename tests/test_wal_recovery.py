@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -200,3 +201,18 @@ def test_schema_upgrade_with_a_left_over_log(harness, tmp_path, monkeypatch):
     assert _wal(path).exists()
     Database(path).initialize()
     assert _wrong_indexes(path) == []
+
+
+def test_ctrl_c_while_the_log_is_replayed(harness, tmp_path, monkeypatch):
+    db = _database_with_log(harness, monkeypatch, tmp_path)
+
+    def connect(*args, **kwargs):
+        conn = _REAL_CONNECT(*args, **kwargs)
+        signal.raise_signal(signal.SIGINT)
+        return conn
+
+    with monkeypatch.context() as patch:
+        patch.setattr(duckdb, "connect", connect)
+        with pytest.raises(KeyboardInterrupt):
+            db.connect()
+    _assert_healthy_and_reloadable(harness, db)

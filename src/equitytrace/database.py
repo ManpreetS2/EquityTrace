@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import signal
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from types import FrameType
 
 import duckdb
 
@@ -401,6 +403,23 @@ def _secure_replayed_log(conn: duckdb.DuckDBPyConnection) -> None:
         raise
 
 
+@contextmanager
+def _deferred_sigint() -> Iterator[None]:
+    """Hold Ctrl-C back until the open has been made safe (only the main thread receives it)."""
+    handler = signal.getsignal(signal.SIGINT)
+    if threading.current_thread() is not threading.main_thread() or not callable(handler):
+        yield
+        return
+    pending: list[tuple[int, FrameType | None]] = []
+    signal.signal(signal.SIGINT, lambda *args: pending.append(args))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, handler)
+        if pending:
+            handler(*pending[0])
+
+
 class Database:
     """Thin wrapper around a DuckDB database file."""
 
@@ -413,7 +432,7 @@ class Database:
             # Read-only replays the log in memory and never writes the database.
             return duckdb.connect(str(self.path), read_only=True)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with _OPEN_LOCK:
+        with _OPEN_LOCK, _deferred_sigint():
             conn = duckdb.connect(str(self.path))
             _secure_replayed_log(conn)
             # Reduce DuckDB peak memory during large Company Facts upserts.
