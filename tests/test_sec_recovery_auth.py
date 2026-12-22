@@ -6,6 +6,7 @@ is created, and the one authorized-path test drives `_run_matrix` with fake proc
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
@@ -507,6 +508,31 @@ def test_authorized_path_terminates_only_fakes(harness, auth_mod, paths, monkeyp
     for case in auth_mod.FROZEN_CASES:
         receipt = json.loads((output / case / "termination.json").read_text())
         assert receipt["method"] == "process.kill" and receipt["exit_code"] == -9
+
+
+def test_authorized_run_saves_the_owner_file_byte_for_byte(harness, auth_mod, paths, monkeypatch):
+    """The saved copy is the file that was hashed, not a re-serialization of it."""
+    output, secrets = paths
+    path = secrets / "authorization.json"
+    # Layout that no re-serialization would reproduce: tabs, CRLF, trailing newline.
+    text = json.dumps(document(auth_mod, output), indent="\t") + "\n"
+    raw = text.replace("\n", "\r\n").encode()
+    path.write_bytes(raw)
+    token = auth_mod.preflight(output=output, authorization_path=path, **clean_kwargs())
+
+    def stop(*args, **kwargs):
+        raise RuntimeError("stop before any case")
+
+    monkeypatch.setattr(harness, "prepare_case", stop)
+    monkeypatch.setattr(harness, "source_hashes", lambda: {})
+    monkeypatch.setattr(harness, "git_provenance", lambda: {})
+    monkeypatch.setattr(harness.platform, "platform", lambda: "test-platform")
+    with pytest.raises(RuntimeError, match="stop before any case"):
+        harness.run(output, execute_authorized=True, authorization=token)
+    saved = (output / "authorization.json").read_bytes()
+    assert saved == raw
+    environment = json.loads((output / "environment.json").read_text())
+    assert environment["authorization"]["document_sha256"] == hashlib.sha256(saved).hexdigest()
 
 
 def test_acknowledged_race_is_inconclusive_and_pending_wait_polls_finely(
