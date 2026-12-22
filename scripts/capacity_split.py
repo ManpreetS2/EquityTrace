@@ -14,8 +14,12 @@ Measurement rules (every one fails closed):
 * Each worker reply must carry the worker's own pid, equal to the pid this controller started,
   and positive integer RSS and peak RSS. A reply from any other process, a missing reading or a
   non-integer reading fails the case.
-* On POSIX the controller also takes the OS's own accounting of the worker after it exits
-  (`wait4` rusage `ru_maxrss`). That reading is mandatory there and is folded into the peak.
+* On POSIX the OS's own accounting of the worker (`wait4` rusage `ru_maxrss`) is taken after it
+  exits. That reading is mandatory there and is folded into the peak.
+* On Linux `ru_maxrss` survives `exec`, so it must not come from the controller's own child. The
+  worker is started by the small `capacity_supervise.py`, which takes the `wait4` reading that
+  counts. The controller's `wait4` value includes its own high-water mark; it is recorded as
+  `controller_wait4_maxrss_bytes` and never gated. Replies carry the worker's `VmHWM`.
 * The worker reports which forbidden modules (oracle, corpus, evidence, adapter) it has loaded;
   any is a failure, so the worker's memory cannot be the oracle's.
 * Controller RSS is recorded beside the worker's and added to the guest-level upper bound; it is
@@ -33,6 +37,7 @@ import gzip
 import json
 import os
 import queue
+import select
 import shutil
 import subprocess
 import sys
@@ -47,6 +52,7 @@ from qualify_sec_memory import process_memory
 
 SCRIPTS = Path(__file__).resolve().parent
 WORKER_SCRIPT = SCRIPTS / "capacity_worker.py"
+SUPERVISOR_SCRIPT = SCRIPTS / "capacity_supervise.py"
 STRIPPED_ENV_PREFIXES = (
     "EQUITYTRACE_",
     "FILINGEDGE_",
@@ -111,6 +117,9 @@ class WorkerExecutor:
         self._staged = 0
         self._stderr = None
         self._timed_out = False
+        self.supervised = sys.platform.startswith("linux")
+        self._report_fd: int | None = None
+        self._report = b""
 
     @property
     def database_path(self) -> Path:
@@ -122,23 +131,35 @@ class WorkerExecutor:
             raise WorkerFailure("Worker already started")
         self.directory.mkdir(parents=True, exist_ok=True)
         self._stderr = open(self.directory / "worker.stderr.log", "xb")  # noqa: SIM115
+        # -I ignores PYTHONDONTWRITEBYTECODE, so -B is what keeps the worker from writing .pyc
+        # files into the checkout's src tree.
+        command = [self.python, "-I", "-B", str(self.worker_script)]
+        report_write = None
         try:
+            if self.supervised:
+                self._report_fd, report_write = os.pipe()
+                command[3:3] = [str(SUPERVISOR_SCRIPT), str(report_write)]
             self.proc = subprocess.Popen(
-                # -I ignores PYTHONDONTWRITEBYTECODE, so -B is what keeps the worker from writing
-                # .pyc files into the checkout's src tree.
-                [self.python, "-I", "-B", str(self.worker_script)],
+                command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=self._stderr,
                 cwd=self.directory,
                 env=worker_environment(),
+                pass_fds=() if report_write is None else (report_write,),
             )
         except BaseException:
             self._close_stderr()
+            self._close_report()
             raise
-        self.pid = self.proc.pid
+        finally:
+            if report_write is not None:
+                os.close(report_write)
+        self.pid = None if self.supervised else self.proc.pid
         threading.Thread(target=self._pump, daemon=True).start()
         try:
+            if self.supervised:
+                self.pid = self._supervised_pid()
             hello = self._call({"command": "hello"}, self.startup_timeout)
             if hello.get("worker_role") != "production-ingest-only":
                 raise WorkerFailure(f"Unexpected worker role: {hello.get('worker_role')!r}")
@@ -166,6 +187,32 @@ class WorkerExecutor:
         if self._stderr is not None:
             with contextlib.suppress(OSError):
                 self._stderr.close()
+
+    # ----- supervisor reports (Linux) -----
+    def _read_report(self, lines: int, timeout: float) -> list[list[str]]:
+        """Up to `lines` report lines; fewer if the supervisor closes or `timeout` passes."""
+        deadline = time.monotonic() + timeout
+        while self._report_fd is not None and self._report.count(b"\n") < lines:
+            wait = max(0.0, deadline - time.monotonic())
+            if not select.select([self._report_fd], [], [], wait)[0]:
+                break
+            chunk = os.read(self._report_fd, 4096)
+            if not chunk:
+                break
+            self._report += chunk
+        return [line.split() for line in self._report.decode().split("\n")[:-1]]
+
+    def _supervised_pid(self) -> int:
+        for fields in self._read_report(1, self.startup_timeout):
+            if len(fields) == 2 and fields[0] == "pid":
+                return int(fields[1])
+        raise WorkerFailure("Worker supervisor did not report the worker's pid")
+
+    def _close_report(self) -> None:
+        if self._report_fd is not None:
+            with contextlib.suppress(OSError):
+                os.close(self._report_fd)
+            self._report_fd = None
 
     def _pump(self) -> None:
         assert self.proc is not None and self.proc.stdout is not None
@@ -341,13 +388,25 @@ class WorkerExecutor:
                     status = os.waitstatus_to_exitcode(raw)
                     self.proc.returncode = status
                     peak = usage.ru_maxrss if sys.platform == "darwin" else usage.ru_maxrss * 1024
-                    result["worker_os_peak_rss_bytes"] = peak
+                    if self.supervised:
+                        result["controller_wait4_maxrss_bytes"] = peak
+                    else:
+                        result["worker_os_peak_rss_bytes"] = peak
                     break
             else:
                 if self.proc.poll() is not None:
                     status = self.proc.returncode
                     break
             time.sleep(0.05)
+        if status is not None and self.supervised:
+            # The supervisor's status says only that something failed; take the worker's own.
+            exits = [f for f in self._read_report(2, self.exit_timeout) if f[:1] == ["exit"]]
+            if exits:
+                status = int(exits[0][1])
+                result["worker_os_peak_rss_bytes"] = int(exits[0][2]) * 1024
+            else:
+                problems.append(f"Worker supervisor reported no exit reading for pid {self.pid}")
+            self._close_report()
         if status is None:
             problems.append(f"Worker pid {self.pid} did not exit; it was NOT terminated")
         elif status != 0:

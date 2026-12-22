@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,7 @@ import capacity_reads as reads  # noqa: E402
 import capacity_split as split  # noqa: E402
 import capacity_transport as transport  # noqa: E402
 import capacity_worker as worker  # noqa: E402
+import qualify_sec_memory  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -473,3 +475,119 @@ def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path,
     inv = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in sums}
     assert "authorization.json" in inv and "matrix-result.json" in inv and "execution.json" in inv
     assert inv["authorization.json"] == hashlib.sha256(auth_path.read_bytes()).hexdigest()
+
+
+# ----- Linux peak memory: the worker's own, never the controller's -----
+
+linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux accounting")
+MIB = 1024**2
+GATE_MIB = 512  # above the mini case's worker, below the bloated sizes used here
+
+# Runs in its own interpreter so that bloating the "controller" cannot disturb other tests.
+_CONTROLLER = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+import capacity_adapter, capacity_corpus, capacity_split
+
+worker, directory, bloat_mib, gate_mib = sys.argv[2], Path(sys.argv[3]), *map(int, sys.argv[4:])
+block = bytearray(b"x") * (bloat_mib * 1024**2)
+del block
+executor = capacity_split.WorkerExecutor(directory, worker_script=Path(worker))
+gates = {**capacity_adapter.GATES, "worker_peak_rss_bytes": gate_mib * 1024**2}
+result = capacity_adapter.CaseRunner(
+    capacity_corpus.mini_cases(history_rows=20)[0], directory,
+    diagnostic_index=True, gates=gates, executor=executor,
+).run()
+print(json.dumps(result))
+"""
+
+_BALLOON = "block = bytearray(b'x') * (600 * 1024**2)"
+
+
+def _case_under_bloated_controller(tmp_path: Path, worker_body: str | None) -> dict:
+    """One mini case, real runner and executor, after the controller has peaked at 900 MiB."""
+    script = split.WORKER_SCRIPT
+    if worker_body is not None:
+        script = tmp_path / "wrapped_worker.py"
+        script.write_text(
+            f"import os, sys\nsys.path.insert(0, {str(SCRIPTS)!r})\n"
+            f"import capacity_worker, qualify_sec_memory\nfrom pathlib import Path\n{worker_body}\n"
+        )
+    driver = tmp_path / "controller.py"
+    driver.write_text(_CONTROLLER)
+    command = [sys.executable, "-B", str(driver), str(SCRIPTS), str(script), str(tmp_path / "case")]
+    done = subprocess.run(
+        [*command, "900", str(GATE_MIB)], capture_output=True, text=True, check=True, timeout=600
+    )
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+@linux_only
+def test_bloated_controller_does_not_count_against_a_small_worker(tmp_path):
+    result = _case_under_bloated_controller(tmp_path, None)
+    assert result["status"] == "passed", result
+    assert result["controller_peak_rss_bytes"] > 900 * MIB
+    assert 0 < result["worker_peak_rss_bytes"] < GATE_MIB * MIB
+    final = result["measurement_final"]
+    assert 0 < final["worker_os_peak_rss_bytes"] < GATE_MIB * MIB
+    # Recorded for the evidence, inflated by the controller, and not gated.
+    assert final["controller_wait4_maxrss_bytes"] > 900 * MIB
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("worker_body", "case_fails_for_another_reason"),
+    [
+        # while working: the replies carry it
+        (f"{_BALLOON}\ndel block\nraise SystemExit(capacity_worker.main())", False),
+        # after the last reply: only the OS reading can see it
+        (f"code = capacity_worker.main()\n{_BALLOON}\nraise SystemExit(code)", False),
+        # dies before answering the first operation
+        (
+            f"def die(request):\n    {_BALLOON}\n    os._exit(3)\n"
+            "capacity_worker.handle = die\nraise SystemExit(capacity_worker.main())",
+            True,
+        ),
+    ],
+    ids=["during-operations", "after-last-reply", "dies-before-replying"],
+)
+def test_bloated_worker_fails_with_its_own_peak(
+    tmp_path, worker_body, case_fails_for_another_reason
+):
+    result = _case_under_bloated_controller(tmp_path, worker_body)
+    assert result["status"] == "failed"
+    assert result["gate_breaches"][0] == "worker_peak_rss_bytes", result
+    # The worker's figure (600 MiB plus its baseline), not the controller's 900 MiB.
+    assert 600 * MIB < result["worker_peak_rss_bytes"] < 900 * MIB
+    assert (result["failure"] is not None) is case_fails_for_another_reason
+
+
+@linux_only
+def test_unreadable_vmhwm_cannot_pass(tmp_path, monkeypatch):
+    status = tmp_path / "status"
+    status.write_text("Name:\tpython\n")
+    monkeypatch.setattr(qualify_sec_memory, "PROC_STATUS", status)
+    with pytest.raises(RuntimeError, match="VmHWM"):
+        qualify_sec_memory.process_memory()
+
+    body = (
+        f"qualify_sec_memory.PROC_STATUS = Path({str(status)!r})\n"
+        "raise SystemExit(capacity_worker.main())"
+    )
+    result = _case_under_bloated_controller(tmp_path, body)
+    assert result["status"] == "failed", result
+    assert result["operations_completed"] == 0
+
+
+@linux_only
+def test_missing_supervisor_reading_fails_closed(tmp_path, monkeypatch):
+    executor = split.WorkerExecutor(tmp_path / "exec", expected_source_root=REPO / "src")
+    executor.start()
+    read = executor._read_report
+    monkeypatch.setattr(
+        executor, "_read_report", lambda *a: [f for f in read(*a) if f[0] != "exit"]
+    )
+    final = executor.finish()
+    assert "no exit reading" in final["error"]
+    assert "worker_os_peak_rss_bytes" not in final
