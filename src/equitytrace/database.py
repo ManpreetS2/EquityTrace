@@ -595,7 +595,7 @@ def _recover_unreplayable_log(path: Path) -> None:
 
     DuckDB 1.5 cannot replay some schema changes from its write-ahead log when it opens the
     file directly, so every command fails. Attaching the file to an in-memory database replays
-    the same log. Both files are copied aside first.
+    the same log. The database and its logs are copied aside first.
     """
     path = path.resolve()  # DuckDB keeps the log beside a link's target.
     log = Path(f"{path}.wal")
@@ -612,8 +612,10 @@ def _recover_unreplayable_log(path: Path) -> None:
             return  # Not this problem; the ordinary open that follows behaves as it always has.
     # A new name for every attempt: a rerun must not overwrite the copies of an earlier one.
     stamp = time.time_ns()
-    for part in (path, log):
-        _copy_whole(part, Path(f"{part}.{stamp}.before-recovery"))
+    # DuckDB can leave further logs beside the main one, and replaying it may consume them.
+    for part in (path, log, Path(f"{log}.checkpoint"), Path(f"{log}.recovery")):
+        if part.exists():
+            _copy_whole(part, Path(f"{part}.{stamp}.before-recovery"))
     logger.warning(
         "Recovering %s after an interrupted upgrade; copies kept as *.%s.before-recovery",
         path,

@@ -170,6 +170,9 @@ def test_recovery_keeps_copies_of_the_files_it_touches(tmp_path: Path) -> None:
     link.symlink_to(trial)
     earlier = Path(f"{trial}.1.before-recovery")
     earlier.write_bytes(b"an earlier attempt's copy")
+    side = Path(f"{trial}.wal.recovery")
+    side.write_bytes(b"a second log beside the first")
+    saved[side] = side.read_bytes()
 
     initialize_database(link)
 
