@@ -18,7 +18,7 @@ from equitytrace.cli_market import market_app
 from equitytrace.cli_portfolio import portfolio_app
 from equitytrace.cli_research import research_app
 from equitytrace.config import ConfigurationError, Settings, clear_settings_cache, get_settings
-from equitytrace.database import Database, initialize_database
+from equitytrace.database import Database, NotADatabaseError, initialize_database
 from equitytrace.factors.engine import FactorEngine
 from equitytrace.factors.registry import UnknownFactorError, list_factors
 from equitytrace.financials.models import CanonicalValue, FinancialSnapshot
@@ -126,7 +126,10 @@ def init_db(
     """Initialize the DuckDB schema."""
     settings = _load_settings()
     path = database or settings.database_path
-    initialize_database(path)
+    try:
+        initialize_database(path)
+    except NotADatabaseError as exc:
+        _user_error(str(exc))
     console.print(f"[green]Initialized database[/green] at [cyan]{path}[/cyan]")
 
 
