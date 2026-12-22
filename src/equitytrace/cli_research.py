@@ -253,7 +253,7 @@ def show_cmd(
     # Retrieval succeeded regardless of historical research status.
 
 
-def _load_persisted_run(run_id: str, database: Path | None) -> BacktestResult:
+def _load_persisted_run(run_id: str, database: Path | None) -> tuple[BacktestResult, Path]:
     settings = _load_settings()
     path = database or settings.database_path
     if not path.exists():
@@ -263,7 +263,7 @@ def _load_persisted_run(run_id: str, database: Path | None) -> BacktestResult:
         loaded = PortfolioRepository(conn).get_run(run_id.strip())
     if loaded is None:
         _user_error(f"No portfolio run found for run_id={run_id!r}.")
-    return loaded
+    return loaded, path
 
 
 @research_app.command("report")
@@ -283,11 +283,11 @@ def report_cmd(
     ] = False,
 ) -> None:
     """Generate a standalone HTML research report from a persisted run."""
-    result = _load_persisted_run(run_id, database)
+    result, db_path = _load_persisted_run(run_id, database)
     digest = fingerprint_request(result.request)
     try:
         html = render_research_report(result)
-        written = write_html_report(output, html, force=force)
+        written = write_html_report(output, html, force=force, database=db_path)
     except ReportingError as exc:
         _user_error(str(exc))
     console.print(
@@ -320,10 +320,10 @@ def export_cmd(
     ] = False,
 ) -> None:
     """Export deterministic JSON for a persisted research run."""
-    result = _load_persisted_run(run_id, database)
+    result, db_path = _load_persisted_run(run_id, database)
     digest = fingerprint_request(result.request)
     try:
-        request_path, result_path = export_run_json(result, output, force=force)
+        request_path, result_path = export_run_json(result, output, force=force, database=db_path)
     except ReportingError as exc:
         _user_error(str(exc))
     console.print(
