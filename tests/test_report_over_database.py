@@ -158,3 +158,14 @@ def test_report_to_a_directory_without_a_name_is_an_error_message(
     assert result.exit_code == 1, (result.output, result.exception)
     assert isinstance(result.exception, SystemExit), result.exception
     assert "is a directory" in " ".join(result.output.split())
+
+
+def test_report_refuses_the_wal_of_a_database_whose_name_casefolds_longer(
+    stored: tuple[Path, str], tmp_path: Path
+) -> None:
+    db_path, run_id = stored
+    named = tmp_path / "straße.duckdb"
+    named.write_bytes(db_path.read_bytes())
+    log = tmp_path / "straße.duckdb.wal"
+    _refused(["research", "report", run_id, "--database", str(named), "--output", str(log)], named)
+    assert not log.exists()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -71,15 +72,14 @@ def _is_database_file(path: Path) -> bool:
     return header[8:12] == b"DUCK" or header == b"SQLite format 3\x00"
 
 
+_SIDECAR_NAME = re.compile(r"(.+)(?:\.tmp|\.wal(?:\..*)?)", re.IGNORECASE | re.DOTALL)
+
+
 def _database_owning(path: Path) -> Path | None:
     """The database a sidecar name (``x.wal``, ``x.wal.*``, ``x.tmp``) would belong to."""
-    name = path.name.casefold()
-    if name.endswith(".tmp"):
-        return path.with_name(path.name[: -len(".tmp")])
-    stem, found, rest = name.rpartition(".wal")
-    if stem and found and (not rest or rest.startswith(".")):
-        return path.with_name(path.name[: len(stem)])
-    return None
+    # Match on the name itself: casefolding can change its length ("ß" becomes "ss").
+    match = _SIDECAR_NAME.fullmatch(path.name)
+    return None if match is None else path.with_name(match[1])
 
 
 def _refuse_database_target(target: Path, database: Path | None) -> None:
