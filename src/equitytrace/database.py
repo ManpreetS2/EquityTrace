@@ -609,7 +609,7 @@ def _recover_unreplayable_log(path: Path) -> None:
         return  # This process already has it open, so its log has been replayed.
     except duckdb.Error as exc:
         if "replaying WAL file" not in str(exc):
-            raise
+            return  # Not this problem; the ordinary open that follows behaves as it always has.
     # A new name for every attempt: a rerun must not overwrite the copies of an earlier one.
     stamp = time.time_ns()
     for part in (path, log):
