@@ -5,8 +5,9 @@ A result is only meaningful for the production code that was reviewed and accept
 run records and checks the Git tree ids of `src/equitytrace` plus the dependency files
 against the accepted production code: the E2 repair (PR #42, `240d3c0f`) plus the batched
 filings insert (`0d77ac3`), filings keyed by company and accession number (PR #98), small fixes
-from `main` and the `duckdb<2` cap (PR #97), re-pinned to `e0db6bc` with owner approval on
-2026-12-21 (EquityTrace #59). Harness-only commits on top do not change them.
+from `main` and the `duckdb<2` cap (PR #97), re-pinned with owner approval on 2026-12-21, then the
+leftover-log index fix (#114) and worker peak memory (PR #118), re-pinned to `5d78355` with owner
+approval on 2026-12-22 (EquityTrace #59). Harness-only commits on top do not change them.
 
 Untracked files under the pinned paths (including ignored ones, except `__pycache__/*.pyc|.pyo`)
 are importable production code that no tree id covers, so they fail the pin. Scope: this
@@ -19,9 +20,9 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path, PurePosixPath
 
-PRODUCTION_SHA = "e0db6bcf4b9a5245865b8aeced93eec128b846c4"
+PRODUCTION_SHA = "5d783550aa2efa68e53c180794ee16f9ffb8516d"
 PINNED_TREES = {
-    "src/equitytrace": "a704e2c5c207c58e630c4bbfb5082feb51945134",
+    "src/equitytrace": "4a242c2228831c2bc4e86fc064b8cd57c476ee84",
     "uv.lock": "02f161328351cffce7c35a99c2694d0487a2d39d",
     "pyproject.toml": "a2dd093e2e56d0067d460eb376091cddd0b581b1",
 }
