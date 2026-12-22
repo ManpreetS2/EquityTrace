@@ -139,7 +139,7 @@ env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 \
   --execute-authorized \
   --review /path/to/private/review \
   --snapshot /path/to/private/snapshot-20261029T053350Z \
-  --output /absolute/path/outside/repo/e4-capacity-run-01 \
+  --output /absolute/path/outside/repo/e4-capacity-run-02 \
   --authorization /absolute/path/outside/repo/e4-authorization.json
 ```
 

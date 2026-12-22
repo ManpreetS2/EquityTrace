@@ -70,7 +70,7 @@ never committed. The independent reviewer approves, per case:
 
 ## 4. Why E4 cannot be authorized yet (updated status in PR #55)
 
-Before PR #55 (`omega/v1.0-executor-and-rc`), `qualify_sec_capacity.py --execute-authorized` unconditionally refused and single-process measurement combined worker and oracle RSS. PR #55 landed the pinned worker/controller split (`capacity_split.py`, `capacity_worker.py`, `capacity_execute.py`), guest `observed_identifier` capture, CLI wiring, and offline split/execute tests without touching `PINNED_TREES`. E4 remains **NOT RUN / NOT AUTHORIZED** until the owner selects a verified 4-GiB swap-free Linux guest VM (§2), independently reviews the generated manifests (§3), and supplies an external signed `authorization.json`.
+Before PR #55 (`omega/v1.0-executor-and-rc`), `qualify_sec_capacity.py --execute-authorized` unconditionally refused and single-process measurement combined worker and oracle RSS. PR #55 landed the pinned worker/controller split (`capacity_split.py`, `capacity_worker.py`, `capacity_execute.py`), guest `observed_identifier` capture, CLI wiring, and offline split/execute tests without touching `PINNED_TREES`. E4 was run once on 2026-12-21 and **FAILED** (EquityTrace #59). Another run is **NOT AUTHORIZED** until the owner selects a verified 4-GiB swap-free Linux guest VM (§2), independently reviews the generated manifests (§3), and supplies an external signed `authorization.json`.
 
 ## 5. Exact authorization text (owner-written; agents must never write or sign it)
 

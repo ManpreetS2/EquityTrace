@@ -1,6 +1,7 @@
 # EquityTrace v1.0 — E4 Capacity Qualification Authorization Package
 
 **Status:** **PREPARATION TEMPLATE — NOT AUTHORIZED.** Agents must never fill in, sign, or execute this package.
+**Earlier run:** E4 was run once on 2026-12-21 and failed (EquityTrace #59). That authorization is spent. A new run needs a new authorization file and a new output directory; `e4-capacity-run-01` is already used and is refused.
 **Pin Hold:** Held PRs `#49` and `#50` remain excluded until after E4 (or require explicit full re-pin per `v1-e2-e3-e4-owner-packet.md` §7).
 
 ---
@@ -53,7 +54,7 @@ Write this file **outside** the repository checkout, replacing only placeholder 
     "snapshot_final_manifest_sha256": "87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf",
     "design_pin": "92902bb5c04c34fe023da5c854f88bfe30a21e5b"
   },
-  "output_directory": "/absolute/path/outside/repo/e4-capacity-run-01",
+  "output_directory": "/absolute/path/outside/repo/e4-capacity-run-02",
   "guest": {
     "system": "Linux",
     "machine": "<x86_64_or_aarch64_matching_uname_m>",
@@ -90,7 +91,7 @@ env -i PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 \
   --execute-authorized \
   --review /path/to/private/review \
   --snapshot /path/to/private/snapshot-20261029T053350Z \
-  --output /absolute/path/outside/repo/e4-capacity-run-01 \
+  --output /absolute/path/outside/repo/e4-capacity-run-02 \
   --authorization /absolute/path/outside/repo/e4-authorization.json
 ```
 
