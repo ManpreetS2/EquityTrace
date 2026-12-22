@@ -38,6 +38,7 @@ EQUITYTRACE_SEC_EMAIL=you@example.com
 EQUITYTRACE_SEC_ORGANIZATION=EquityTrace Development
 ```
 
+Replace `you@example.com` with your own address; the placeholder is refused.
 The SEC requires an identifying User-Agent for EDGAR fair access. Tests do **not** need this email.
 
 Legacy `FILINGEDGE_*` variables still work temporarily when the matching

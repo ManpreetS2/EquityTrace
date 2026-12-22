@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from collections.abc import Mapping
 from functools import lru_cache
@@ -31,6 +32,26 @@ _ENV_ALIASES: tuple[tuple[str, str, str], ...] = (
     ),
     ("enable_cache", "EQUITYTRACE_ENABLE_CACHE", "FILINGEDGE_ENABLE_CACHE"),
 )
+
+
+# A plain ASCII address with a dotted domain; it goes into an HTTP header as written.
+_EMAIL_RE = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+"
+    r"[A-Za-z]{2,}"
+)
+# Only documentation placeholders: other example.com addresses are used by CI and tests.
+_PLACEHOLDER_NAMES = frozenset(
+    {"you", "your", "yourname", "your.name", "your_name", "youremail", "your.email", "your_email"}
+)
+_EXAMPLE_DOMAINS = frozenset({"example.com", "example.org", "example.net"})
+_PLACEHOLDER_DOMAINS = frozenset({"yourdomain.com", "your-domain.com"})
+
+
+def _is_placeholder_email(email: str) -> bool:
+    name, _, domain = email.lower().partition("@")
+    return domain in _PLACEHOLDER_DOMAINS or (
+        domain in _EXAMPLE_DOMAINS and name in _PLACEHOLDER_NAMES
+    )
 
 
 class ConfigurationError(RuntimeError):
@@ -192,6 +213,11 @@ class Settings(BaseSettings):
                 "Copy .env.example to .env and set your contact email. "
                 "(Legacy FILINGEDGE_SEC_EMAIL is still accepted temporarily.) "
                 "SEC fair-access policy requires an identifying User-Agent."
+            )
+        if not _EMAIL_RE.fullmatch(self.sec_email) or _is_placeholder_email(self.sec_email):
+            raise ConfigurationError(
+                "EQUITYTRACE_SEC_EMAIL must be your own contact email, such as "
+                "name@yourcompany.com; it is a placeholder or not a valid address."
             )
         return self.sec_email
 
