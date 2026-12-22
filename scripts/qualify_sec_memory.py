@@ -28,6 +28,20 @@ from equitytrace.models import ResolvedTicker
 from equitytrace.repositories import ingestion
 from equitytrace.repositories.facts import FactsRepository
 
+PROC_STATUS = Path("/proc/self/status")
+
+
+def _linux_peak_rss() -> int:
+    """This process's own high-water mark (VmHWM).
+
+    Not `ru_maxrss`: Linux carries that across `exec`, so it also counts the parent's peak.
+    An unreadable value raises; it must never pass as a measurement.
+    """
+    for line in PROC_STATUS.read_text().splitlines():
+        if line.startswith("VmHWM:"):
+            return int(line.split()[1]) * 1024
+    raise RuntimeError(f"VmHWM is not reported in {PROC_STATUS}")
+
 
 def process_memory() -> tuple[int, int]:
     if sys.platform == "win32":
@@ -56,16 +70,16 @@ def process_memory() -> tuple[int, int]:
         ):
             raise ctypes.WinError(ctypes.get_last_error())
         return values.WorkingSetSize, values.PeakWorkingSetSize
-    import resource
-
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    peak = peak if sys.platform == "darwin" else peak * 1024
-    current = peak
     if sys.platform.startswith("linux"):
         import os
 
         current = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
-    return current, peak
+        return current, _linux_peak_rss()
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak = peak if sys.platform == "darwin" else peak * 1024
+    return peak, peak
 
 
 def main() -> None:
