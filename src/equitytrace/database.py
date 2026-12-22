@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -610,10 +611,14 @@ def _recover_unreplayable_log(path: Path) -> None:
     except duckdb.Error as exc:
         if "replaying WAL file" not in str(exc):
             return  # Not this problem; the ordinary open that follows behaves as it always has.
+    # A read-only open also fails on some logs that a normal open replays without trouble.
+    logs = (log, Path(f"{log}.checkpoint"), Path(f"{log}.recovery"))
+    if _opens_from_a_copy(path, logs):
+        return
     # A new name for every attempt: a rerun must not overwrite the copies of an earlier one.
     stamp = time.time_ns()
     # DuckDB can leave further logs beside the main one, and replaying it may consume them.
-    for part in (path, log, Path(f"{log}.checkpoint"), Path(f"{log}.recovery")):
+    for part in (path, *logs):
         if part.exists():
             _copy_whole(part, Path(f"{part}.{stamp}.before-recovery"))
     logger.warning(
@@ -628,6 +633,19 @@ def _recover_unreplayable_log(path: Path) -> None:
         conn.execute("CHECKPOINT recovering")
     finally:
         conn.close()
+
+
+def _opens_from_a_copy(path: Path, logs: tuple[Path, ...]) -> bool:
+    """True unless a normal open cannot replay the log either. Tried on a throwaway copy."""
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=f".{path.name}.check-") as scratch:
+        for part in (path, *logs):
+            if part.exists():
+                shutil.copy2(part, Path(scratch) / part.name)
+        try:
+            duckdb.connect(str(Path(scratch) / path.name)).close()
+        except duckdb.Error as exc:
+            return "replaying WAL file" not in str(exc)
+    return True
 
 
 def _copy_whole(source: Path, target: Path) -> None:

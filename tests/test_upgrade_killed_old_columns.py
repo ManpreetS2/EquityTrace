@@ -214,3 +214,31 @@ def test_log_left_behind_by_a_deleted_database_does_not_block_a_new_one(tmp_path
 
     assert path.exists()
     assert not list(tmp_path.glob("*.before-recovery"))
+
+
+def test_a_log_that_a_normal_open_replays_is_not_recovered(tmp_path: Path) -> None:
+    path = tmp_path / "healthy.duckdb"
+    initialize_database(path)
+    # DuckDB cannot replay this log read-only, although an ordinary open can.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import duckdb, os, sys; c = duckdb.connect(sys.argv[1]); "
+            "c.execute('CREATE TABLE z (i INTEGER PRIMARY KEY, s INTEGER DEFAULT 7)'); "
+            "c.execute('INSERT INTO z (i) VALUES (1)'); "
+            "c.execute('CREATE INDEX zi ON z (s)'); os._exit(0)",
+            str(path),
+        ],
+        check=True,
+        timeout=120,
+    )
+
+    initialize_database(path)
+
+    assert [item.name for item in tmp_path.iterdir()] == [path.name]
+    conn = duckdb.connect(str(path))
+    try:
+        assert conn.execute("SELECT i FROM z").fetchall() == [(1,)]
+    finally:
+        conn.close()
