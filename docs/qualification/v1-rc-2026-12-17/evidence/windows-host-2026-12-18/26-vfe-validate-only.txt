@@ -1,0 +1,3 @@
+$ .venv/Scripts/python.exe scripts/verify_fresh_environment.py --validate-only --output <SCRATCH>\fresh-env-validate-only-20261218T214720Z --expected-sha d3a7d0161b7f942477110925ce937dfa81ce34e2 --cache <UV_CACHE>
+preflight accepted; no environment created
+exit=0

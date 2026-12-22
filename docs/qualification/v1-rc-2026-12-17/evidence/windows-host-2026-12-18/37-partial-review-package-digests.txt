@@ -1,0 +1,18 @@
+$ python -I zipcheck.py <CHECKOUT> <PARTIAL_REVIEW_ARCHIVE_EXTRACT>   (offline, read-only; compares digests with scripts/capacity_evidence.py)
+files present in partial archive: ['REVIEW.md', 'SHA256SUMS', 'capacity-matrix.json', 'manifest.json']
+SHA256SUMS file sha256: 76a6be615b2cc57358f76e2c7d8d763a567217de2fcb0d8fabec16490105ef17
+SHA256SUMS entries: 11 | equal to PACKAGE_SHA256: True
+  REVIEW.md: present, digest matches pin
+  capacity-matrix.json: present, digest matches pin
+  coverage.json: absent on this host
+  deterministic-seeds.json: absent on this host
+  finalize_review.py: absent on this host
+  integrity-verification.json: absent on this host
+  manifest.json: present, digest matches pin
+  normalization-rules.json: absent on this host
+  prepare_review.py: absent on this host
+  review-flow.html: absent on this host
+  snapshot-lock.json: absent on this host
+capacity-matrix.json case_ids equal FROZEN_CASE_IDS: True
+case count: 9 | target operations: 55 | setup publications: 56
+exit=0

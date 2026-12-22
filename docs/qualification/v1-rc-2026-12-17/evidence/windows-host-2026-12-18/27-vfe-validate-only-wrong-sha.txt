@@ -1,0 +1,3 @@
+$ .venv/Scripts/python.exe scripts/verify_fresh_environment.py --validate-only --output <SCRATCH>\fresh-env-validate-only-20261218T214700Z --expected-sha 0000000000000000000000000000000000000000 --cache <UV_CACHE>
+REFUSED: checkout HEAD does not match expected SHA
+exit=2

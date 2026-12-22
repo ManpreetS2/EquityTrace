@@ -1,0 +1,2 @@
+$ .venv/Scripts/python.exe scripts/qualify_sec_recovery.py --self-check --output <SCRATCH>\e5-selfcheck-20261218T214730Z
+exit=0

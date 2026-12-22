@@ -1,0 +1,13 @@
+$ find src scripts tests .venv \( -type d -name __pycache__ -o -type f -name '*.py[co]' \)   (preparation clone, read-only listing, 2026-12-18T22:36Z)
+src: 12 entries
+scripts: 15 entries
+tests: 5 entries
+.venv: 627 entries
+earliest and latest modification times (UTC) of those entries:
+2026-12-18T21:54:14Z
+2026-12-18T22:06:21Z
+__pycache__ directories under src scripts tests (UTC mtime):
+2026-12-18T21:54:17Z src/equitytrace/__pycache__
+2026-12-18T21:54:17Z src/equitytrace/sec/__pycache__
+2026-12-18T21:54:17Z tests/__pycache__
+2026-12-18T22:06:21Z scripts/__pycache__

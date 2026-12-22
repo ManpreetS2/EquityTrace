@@ -1,0 +1,29 @@
+$ .venv/Scripts/python.exe scripts/qualify_sec_capacity.py --help
+usage: qualify_sec_capacity.py [-h]
+                               [--plan | --verify-evidence | --generate-manifests | --self-check | --execute-authorized]
+                               [--review REVIEW] [--snapshot SNAPSHOT]
+                               [--output OUTPUT]
+                               [--authorization AUTHORIZATION]
+
+SEC capacity-qualification adapter: plan, evidence verification, generated-
+input manifests, offline controls, and authorization-gated worker/controller
+execution. Nothing here executes the frozen nine-case capacity matrix without
+an external owner-signed authorization file, clean pinned checkout, verified
+evidence, and verified 4-GiB swap-disabled Linux guest. No process is
+terminated, nothing is retried, and no network is used.
+
+options:
+  -h, --help            show this help message and exit
+  --plan
+  --verify-evidence
+  --generate-manifests
+  --self-check
+  --execute-authorized
+  --review REVIEW       private review package directory (outside this
+                        checkout)
+  --snapshot SNAPSHOT   private snapshot directory (outside this checkout)
+  --output OUTPUT       NEW directory outside this checkout
+  --authorization AUTHORIZATION
+                        external owner-signed authorization JSON (required for
+                        --execute-authorized)
+exit=0

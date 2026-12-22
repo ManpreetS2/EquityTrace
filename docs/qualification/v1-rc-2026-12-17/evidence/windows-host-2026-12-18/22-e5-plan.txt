@@ -1,0 +1,49 @@
+$ .venv/Scripts/python.exe scripts/qualify_sec_recovery.py --plan
+{
+  "termination_authorized": false,
+  "requires_external_authorization": true,
+  "executed": false,
+  "cases": 6,
+  "phases": [
+    "before_commit",
+    "pre_or_during_commit",
+    "after_ack"
+  ],
+  "open_sequences": [
+    "direct_index_first",
+    "recovery_close_index_first"
+  ],
+  "facts_per_target": 2501,
+  "facts_per_unrelated_issuer": 17,
+  "first_data_query": "profiled SELECT * FROM financial_facts WHERE cik = ?",
+  "planner_note": "index_scan_max_count=1000000 for diagnostic indexed reads only",
+  "phase_limit": "Call-adjacent ambiguity includes post-return before durable ACK marker",
+  "ack_race": "new must survive, but ambiguous-arm coverage remains INCONCLUSIVE",
+  "checks": [
+    "all five tables/all columns",
+    "indexed/unfiltered-scan agreement",
+    "run ID/status/counts",
+    "PIT",
+    "cross-issuer",
+    "reconciliation",
+    "retries"
+  ],
+  "product_review": "guarded reconciliation implemented; crash qualification remains pending",
+  "authorization": {
+    "flag": "--execute-authorized --output NEW_DIR --authorization FILE",
+    "schema": "equitytrace-recovery-authorization-v1",
+    "statement": "I authorize exactly one invocation of qualify_sec_recovery.py --execute-authorized for the six frozen recovery cases, against the stated commit and harness, writing to the stated new directory. This authorizes deliberate process.kill() termination of the synthetic qualification worker in each case and of nothing else. No retry is authorized, and an acknowledgement race or missing phase coverage is INCONCLUSIVE, never a pass.",
+    "cases": [
+      "before_commit-direct_index_first",
+      "before_commit-recovery_close_index_first",
+      "pre_or_during_commit-direct_index_first",
+      "pre_or_during_commit-recovery_close_index_first",
+      "after_ack-direct_index_first",
+      "after_ack-recovery_close_index_first"
+    ],
+    "harness_sha256": "5e1f071a0427011fca0285b014cc1fec1387b3dc0d74d9f4f9fbe189cef0da62",
+    "max_window_days": 7,
+    "refusal_exit_code": 2
+  }
+}
+exit=0

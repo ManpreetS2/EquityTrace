@@ -1,0 +1,3 @@
+$ uv run --no-sync pytest tests/test_sec_recovery_auth.py::test_real_cli_refuses_before_creating_output -q -p no:cacheprovider
+.                                                                        [100%]
+exit=0
