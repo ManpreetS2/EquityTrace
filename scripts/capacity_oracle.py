@@ -205,6 +205,12 @@ def cik10(value: object) -> str:
     return digits.zfill(10)
 
 
+def value_text(value: float) -> str:
+    """Pinned normalization rule: ten significant digits if exact, else the shortest exact form."""
+    short = f"{value:.10g}"
+    return short if float(short) == value else repr(value)
+
+
 def fact_id(parts: Iterable[str]) -> str:
     """Pinned normalization-rules.json: sha256 of the pipe-joined parts, first 32 hex characters."""
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:32]
@@ -341,7 +347,7 @@ def derive_facts(company_facts: dict, cik: str, filings: list[tuple]) -> list[tu
                             str(year or ""),
                             period or "",
                             frame or "",
-                            f"{value:.10g}",
+                            value_text(value),
                         ]
                     )
                     row = (

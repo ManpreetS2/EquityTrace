@@ -316,9 +316,12 @@ def test_oracle_fails_closed_on_ambiguity_and_unsupported_input(mods):
     }
     rows = oracle.derive_facts(document, "0000000001", [])
     assert len(rows) == 1  # exact duplicates collapse
-    document["facts"]["us-gaap"]["C"]["units"]["USD"][1]["val"] = (
-        1.00000000001  # same 10-digit ID, different bytes
-    )
+    second = document["facts"]["us-gaap"]["C"]["units"]["USD"][1]
+    second["val"] = 1.00000000001  # differs past the tenth digit: its own ID now (#100)
+    assert len(oracle.derive_facts(document, "0000000001", [])) == 2
+    second["val"] = 1.0
+    document["facts"]["us-gaap"]["C"]["units"]["USD"][0]["fy"] = None
+    second["fy"] = 0  # same ID as a missing year, different bytes
     with pytest.raises(oracle.OracleAmbiguity):
         oracle.derive_facts(document, "0000000001", [])
 
