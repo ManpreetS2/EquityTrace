@@ -38,7 +38,7 @@ market_app = typer.Typer(
 
 
 def _user_error(message: str, code: int = 1) -> None:
-    err_console.print(f"[bold red]Error:[/bold red] {message}")
+    err_console.print(f"[bold red]Error:[/bold red] {message}", soft_wrap=True)
     raise typer.Exit(code)
 
 
