@@ -37,14 +37,31 @@ _ENV_ALIASES: tuple[tuple[str, str, str], ...] = (
 # A plain ASCII address with a dotted domain; it goes into an HTTP header as written.
 _EMAIL_RE = re.compile(
     r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+"
-    r"[A-Za-z]{2,}"
+    r"(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,})"
 )
 # Only documentation placeholders: other example.com addresses are used by CI and tests.
 _PLACEHOLDER_NAMES = frozenset(
-    {"you", "your", "yourname", "your.name", "your_name", "youremail", "your.email", "your_email"}
+    {
+        "you",
+        "your",
+        "name",
+        "yourname",
+        "your.name",
+        "your_name",
+        "your-name",
+        "youremail",
+        "your.email",
+        "your_email",
+        "your-email",
+    }
 )
-_EXAMPLE_DOMAINS = frozenset({"example.com", "example.org", "example.net"})
-_PLACEHOLDER_DOMAINS = frozenset({"yourdomain.com", "your-domain.com"})
+# Placeholder names are fine at a real domain; other names are fine at example.com (CI, tests).
+_EXAMPLE_DOMAINS = frozenset(
+    {"example.com", "example.org", "example.net", "domain.com", "email.com"}
+)
+_PLACEHOLDER_DOMAINS = frozenset(
+    {"yourdomain.com", "your-domain.com", "yourcompany.com", "your-company.com"}
+)
 
 
 def _is_placeholder_email(email: str) -> bool:
@@ -216,8 +233,8 @@ class Settings(BaseSettings):
             )
         if not _EMAIL_RE.fullmatch(self.sec_email) or _is_placeholder_email(self.sec_email):
             raise ConfigurationError(
-                "EQUITYTRACE_SEC_EMAIL must be your own contact email, such as "
-                "name@yourcompany.com; it is a placeholder or not a valid address."
+                "EQUITYTRACE_SEC_EMAIL must be your own contact email address; "
+                "this one is a placeholder or not a valid address."
             )
         return self.sec_email
 

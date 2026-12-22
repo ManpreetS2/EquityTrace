@@ -79,3 +79,22 @@ def test_market_cap_must_be_a_positive_number(
     result = runner.invoke(app, args)
     assert result.exit_code == 2, result.output
     assert "positive number" in " ".join(result.output.replace("│", " ").split())
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "your-email@example.com",
+        "your@email.com",
+        "youremail@domain.com",
+        "name@yourcompany.com",
+    ],
+)
+def test_common_placeholders_are_rejected(email: str) -> None:
+    with pytest.raises(ConfigurationError):
+        Settings(EQUITYTRACE_SEC_EMAIL=email, _env_file=None).require_sec_identity()
+
+
+@pytest.mark.parametrize("email", ["user@example.xn--p1ai", "jo@yourstory.com", "name@acme.io"])
+def test_real_looking_addresses_are_kept(email: str) -> None:
+    Settings(EQUITYTRACE_SEC_EMAIL=email, _env_file=None).require_sec_identity()
