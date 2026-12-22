@@ -147,3 +147,14 @@ def test_force_still_overwrites_ordinary_outputs(stored: tuple[Path, str], tmp_p
         for extra in ([], ["--force"]):
             result = runner.invoke(app, [*args, *extra])
             assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("output", [".", "/"])
+def test_report_to_a_directory_without_a_name_is_an_error_message(
+    stored: tuple[Path, str], output: str
+) -> None:
+    _, run_id = stored
+    result = runner.invoke(app, ["research", "report", run_id, "--output", output, "--force"])
+    assert result.exit_code == 1, (result.output, result.exception)
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "is a directory" in " ".join(result.output.split())

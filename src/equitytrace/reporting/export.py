@@ -176,9 +176,10 @@ def write_html_report(
     path: Path, html: str, *, force: bool = False, database: Path | None = None
 ) -> Path:
     """Atomically write a standalone HTML report."""
+    # First: "." and "/" have no file name, so no temporary name can be built from them.
+    if path.is_dir():
+        raise ReportingError(f"Report output path is a directory: {path}")
     _refuse_database_target(path, database)
     _refuse_database_target(_temporary_path(path), database)
-    if path.exists() and path.is_dir():
-        raise ReportingError(f"Report output path is a directory: {path}")
     _atomic_write_text(path, html, force=force)
     return path
