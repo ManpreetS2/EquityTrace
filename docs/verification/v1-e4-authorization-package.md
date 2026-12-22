@@ -47,8 +47,8 @@ Write this file **outside** the repository checkout, replacing only placeholder 
   "schema": "equitytrace-capacity-authorization-v1",
   "statement": "I authorize exactly one invocation of qualify_sec_capacity.py --execute-authorized for the nine frozen capacity cases, on the stated guest, against the stated commit and evidence, writing to the stated new directory. No retry is authorized, no process termination is authorized, and a failed or inconclusive case ends the run.",
   "harness_head": "<EXACT_40_HEX_GIT_HEAD>",
-  "production_sha": "e0db6bcf4b9a5245865b8aeced93eec128b846c4",
-  "src_tree": "a704e2c5c207c58e630c4bbfb5082feb51945134",
+  "production_sha": "5d783550aa2efa68e53c180794ee16f9ffb8516d",
+  "src_tree": "4a242c2228831c2bc4e86fc064b8cd57c476ee84",
   "evidence": {
     "package_id": "review-snapshot-20261029T053350Z-v1",
     "snapshot_final_manifest_sha256": "87231b458d5fd5bd445365e7a77ac5983c029988f7d5bbfac63bdcc115c3bcdf",

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 import shutil
+import signal
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from types import FrameType
 
 import duckdb
 
@@ -397,6 +400,50 @@ def _require_file_backed(conn: duckdb.DuckDBPyConnection, path: Path) -> None:
         raise NotADatabaseError(f"{path} is not a valid DuckDB database file.")
 
 
+# One writable open at a time, so no thread sees a database before it has been made safe.
+_OPEN_LOCK = threading.Lock()
+
+
+def _secure_replayed_log(conn: duckdb.DuckDBPyConnection) -> None:
+    """CHECKPOINT a newly loaded database before anything else can lose replayed index entries.
+
+    DuckDB 1.5 replays a left-over ``.wal`` when it loads a database, and the next checkpoint
+    (the one on close included) drops the replayed index entries unless the indexes were read
+    first; a CHECKPOINT issued first keeps them.
+    """
+    try:
+        # connect() turns this setting off for the whole loaded database, so the default means
+        # that no earlier connect() has secured it. Later connections must not CHECKPOINT:
+        # another one may have a write transaction open.
+        row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+        if row is not None and row[0]:
+            conn.execute("CHECKPOINT")
+    except BaseException:
+        # Closing would checkpoint again and lose the entries: leave the log for the next open.
+        # After a fatal error DuckDB refuses the PRAGMA, and also writes nothing on close.
+        with suppress(duckdb.Error):
+            conn.execute("PRAGMA disable_checkpoint_on_shutdown")
+        conn.close()
+        raise
+
+
+@contextmanager
+def _deferred_sigint() -> Iterator[None]:
+    """Hold Ctrl-C back until the open has been made safe (only the main thread receives it)."""
+    handler = signal.getsignal(signal.SIGINT)
+    if threading.current_thread() is not threading.main_thread() or not callable(handler):
+        yield
+        return
+    pending: list[tuple[int, FrameType | None]] = []
+    signal.signal(signal.SIGINT, lambda *args: pending.append(args))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, handler)
+        if pending:
+            handler(*pending[0])
+
+
 class Database:
     """Thin wrapper around a DuckDB database file."""
 
@@ -405,10 +452,25 @@ class Database:
 
     def connect(self, *, read_only: bool = False) -> duckdb.DuckDBPyConnection:
         """Open a new DuckDB connection. Caller owns and must close it."""
-        if not read_only:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+        if read_only:
+            # Read-only replays the log in memory and never writes the database.
+            conn = self._open(read_only=True)
+            _require_file_backed(conn, self.path)
+            return conn
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _OPEN_LOCK, _deferred_sigint():
+            conn = self._open(read_only=False)
+            # Before any other query: a failure past this point must not lose replayed entries.
+            _secure_replayed_log(conn)
+            _require_file_backed(conn, self.path)
+            # Reduce DuckDB peak memory during large Company Facts upserts.
+            conn.execute("SET preserve_insertion_order=false")
+            conn.execute("SET threads=2")
+        return conn
+
+    def _open(self, *, read_only: bool) -> duckdb.DuckDBPyConnection:
         try:
-            conn = duckdb.connect(str(self.path), read_only=read_only)
+            return duckdb.connect(str(self.path), read_only=read_only)
         except duckdb.IOException as exc:
             if "not a valid DuckDB database file" not in str(exc):
                 raise
@@ -417,12 +479,6 @@ class Database:
             if "in-memory database in read-only mode" not in str(exc):
                 raise
             raise NotADatabaseError(f"{self.path} is not a valid DuckDB database file.") from exc
-        _require_file_backed(conn, self.path)
-        # Reduce DuckDB peak memory during large Company Facts upserts.
-        if not read_only:
-            conn.execute("SET preserve_insertion_order=false")
-            conn.execute("SET threads=2")
-        return conn
 
     @contextmanager
     def session(self, *, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
@@ -435,7 +491,8 @@ class Database:
 
     def initialize(self) -> None:
         """Create tables and indexes idempotently."""
-        _recover_unreplayable_log(self.path)
+        with _OPEN_LOCK:
+            _recover_unreplayable_log(self.path)
         with self.session() as conn:
             conn.execute(SCHEMA_SQL)
             _ensure_market_symbol_mapping_schema(conn)
@@ -626,13 +683,19 @@ def _recover_unreplayable_log(path: Path) -> None:
         path,
         stamp,
     )
-    conn = duckdb.connect()
-    try:
-        quoted = str(path).replace("'", "''")
-        conn.execute(f"ATTACH '{quoted}' AS recovering")
-        conn.execute("CHECKPOINT recovering")
-    finally:
-        conn.close()
+    with _deferred_sigint():
+        conn = duckdb.connect()
+        try:
+            quoted = str(path).replace("'", "''")
+            conn.execute(f"ATTACH '{quoted}' AS recovering")
+            # As in _secure_replayed_log: CHECKPOINT first, or replayed index entries are lost.
+            conn.execute("CHECKPOINT recovering")
+        except BaseException:
+            with suppress(duckdb.Error):
+                conn.execute("PRAGMA disable_checkpoint_on_shutdown")
+            raise
+        finally:
+            conn.close()
 
 
 def _opens_from_a_copy(path: Path, logs: tuple[Path, ...]) -> bool:
