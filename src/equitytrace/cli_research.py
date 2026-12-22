@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from equitytrace.cli_messages import reason_hint
 from equitytrace.config import ConfigurationError, Settings, clear_settings_cache, get_settings
 from equitytrace.database import Database, initialize_database
 from equitytrace.factors.registry import get_factor
@@ -32,7 +33,7 @@ research_app = typer.Typer(
 
 
 def _user_error(message: str, code: int = 1) -> NoReturn:
-    err_console.print(f"[bold red]Error:[/bold red] {message}")
+    err_console.print(f"[bold red]Error:[/bold red] {message}", soft_wrap=True)
     raise typer.Exit(code)
 
 
@@ -147,6 +148,8 @@ def run_cmd(
         )
     )
     _print_fingerprint(digest)
+    if hint := reason_hint(result.failure_reason, request):
+        console.print(hint, markup=False, soft_wrap=True)
     if result.status is PortfolioRunStatus.SUCCESS and result.metrics is not None:
         metrics = result.metrics
         table = Table()

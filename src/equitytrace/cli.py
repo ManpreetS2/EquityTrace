@@ -16,6 +16,7 @@ from rich.table import Table
 
 from equitytrace import __version__
 from equitytrace.cli_market import market_app
+from equitytrace.cli_messages import FriendlyGroup, comma_hint
 from equitytrace.cli_portfolio import portfolio_app
 from equitytrace.cli_research import research_app
 from equitytrace.config import ConfigurationError, Settings, clear_settings_cache, get_settings
@@ -35,6 +36,7 @@ from equitytrace.timeutil import AS_OF_HELP, parse_as_of
 
 app = typer.Typer(
     name="equitytrace",
+    cls=FriendlyGroup,
     help=(
         "EquityTrace: transparent stock research backed by filings, factors, "
         "and historical evidence."
@@ -101,7 +103,7 @@ def _load_settings() -> Settings:
 
 
 def _user_error(message: str, code: int = 1) -> None:
-    err_console.print(f"[bold red]Error:[/bold red] {message}")
+    err_console.print(f"[bold red]Error:[/bold red] {message}", soft_wrap=True)
     raise typer.Exit(code)
 
 
@@ -681,6 +683,8 @@ def rank_cmd(
     ticker_list = [part.strip().upper() for part in tickers.split(",") if part.strip()]
     if not ticker_list:
         _user_error("Provide at least one ticker via --tickers.")
+    if hint := comma_hint(ticker_list):
+        _user_error(hint)
 
     try:
         parsed_period = parse_period(period)

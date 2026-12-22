@@ -52,6 +52,7 @@ explanation. Do not fabricate a confident result.
 EquityTrace/
 ├── src/equitytrace/          # library + CLI
 │   ├── cli.py                # SEC / statements / factors CLI
+│   ├── cli_messages.py       # one-line error messages and hints shared by the CLI
 │   ├── cli_market.py         # market ingest / prices / cap / analytics CLI
 │   ├── cli_portfolio.py      # portfolio backtest CLI
 │   ├── cli_research.py       # research validate|run|show|report|export CLI

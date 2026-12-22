@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Preferred EQUITYTRACE_* names with temporary FILINGEDGE_* fallbacks.
@@ -261,7 +261,15 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached application settings (emits legacy-env warnings once per process)."""
     emit_legacy_env_warnings()
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        # Name the variable and the rule only; values may be secrets.
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise ConfigurationError(f"Invalid setting. {problems}") from exc
 
 
 def clear_settings_cache() -> None:
