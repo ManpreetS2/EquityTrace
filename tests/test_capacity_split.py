@@ -477,6 +477,61 @@ def test_run_authorized_refuses_inprocess_and_runs_stub_with_checksums(tmp_path,
     assert inv["authorization.json"] == hashlib.sha256(auth_path.read_bytes()).hexdigest()
 
 
+def test_run_authorized_does_not_pass_when_swap_is_on_after_the_run(tmp_path, monkeypatch):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    now = datetime.now(UTC)
+    monkeypatch.setattr(execute, "git_state", lambda r: {"head": "a" * 40, "dirty": False})
+    monkeypatch.setattr(execute, "require_pin", lambda r: {"pin_matches": True})
+    monkeypatch.setattr(execute, "verify_evidence", lambda r, s, repo: {"ok": True})
+    fake_specs = [
+        corpus.CaseSpec(cid, (), corpus.mini_cases()[0].target, 0, 0)
+        for cid in execute.FROZEN_CASE_IDS
+    ]
+
+    class FakeIndependentExecutor:
+        independent_measurement = True
+
+    class PassingRunner:
+        def __init__(self, spec, directory, diagnostic_index=False, executor=None):
+            self.directory = directory
+
+        def run(self, started=None):
+            self.directory.mkdir(parents=True, exist_ok=True)
+            return {"status": "passed", "failure": None}
+
+    monkeypatch.setattr(execute, "CaseRunner", PassingRunner)
+    swapped = _linux_facts(swap_total_bytes=1024**3, swap_devices=["/swapfile"])
+
+    def run(name: str, after: dict) -> tuple[dict, Path]:
+        output = tmp_path / name
+        auth_path = tmp_path / f"{name}.json"
+        auth_path.write_text(json.dumps(_auth_doc(output, head="a" * 40, now=now)))
+        facts = iter([_linux_facts(), after])
+        summary = execute.run_authorized(
+            repository=repo_dir,
+            review=repo_dir,
+            snapshot=repo_dir,
+            output=output,
+            authorization_path=auth_path,
+            cases_factory=lambda: fake_specs,
+            guest_probe=lambda: next(facts),
+            environ={},
+            executor_factory=lambda d: FakeIndependentExecutor(),
+        )
+        return summary, output
+
+    control, _ = run("out-clean", _linux_facts())
+    assert control["status"] == "passed"
+    summary, output = run("out-swapped", swapped)
+    assert summary["status"] == "stopped"
+    assert summary["guest_after_problems"] == ["swap is not disabled on the guest"]
+    # The facts are still recorded, and every case that ran is still reported.
+    recorded = json.loads((output / "matrix-result.json").read_text())
+    assert recorded == summary
+    assert recorded["guest_after"] == swapped and recorded["not_run"] == []
+
+
 # ----- Linux peak memory: the worker's own, never the controller's -----
 
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux accounting")
