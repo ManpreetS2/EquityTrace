@@ -50,8 +50,8 @@ The owner writes this JSON **outside the checkout** (never committed). The objec
   "statement": "<EXACT STATEMENT BELOW, ONE LINE>",
   "harness_head": "<EXACT_40_HEX_LOWERCASE_GIT_HEAD>",
   "harness_sha256": "<SHA-256 OF scripts/qualify_sec_recovery.py AT THAT HEAD>",
-  "production_sha": "0d77ac3b23e89af010eacf56a890edf40761676a",
-  "src_tree": "a2bb5a618064d93d57acd1efd527e26f931dfbbb",
+  "production_sha": "e0db6bcf4b9a5245865b8aeced93eec128b846c4",
+  "src_tree": "a704e2c5c207c58e630c4bbfb5082feb51945134",
   "cases": [
     "before_commit-direct_index_first",
     "before_commit-recovery_close_index_first",
@@ -81,7 +81,7 @@ The same schema, statement, case list and current `harness_sha256` are printed u
 | `schema` / `statement` | exact strings above |
 | `harness_head` | 40 lowercase hex, equal to `git rev-parse HEAD`; the checkout must be clean (`git status --porcelain --untracked-files=all` empty; Git unavailable = refuse) |
 | `harness_sha256` | 64 lowercase hex, equal to the SHA-256 of the `qualify_sec_recovery.py` file about to run |
-| `production_sha` / `src_tree` | exact accepted production code (the E2 repair plus the batched filings insert, `0d77ac3`); the live `PINNED_TREES` check (`capacity_code_pin.require_pin`: `src/equitytrace` `a2bb5a61…`, `uv.lock` `436ef02a…`, `pyproject.toml` `41beabe6…`, no untracked importable files) must also pass |
+| `production_sha` / `src_tree` | exact accepted production code (`e0db6bc`, see `scripts/capacity_code_pin.py`); the live `PINNED_TREES` check (`capacity_code_pin.require_pin`: `src/equitytrace` `a704e2c5…`, `uv.lock` `02f16132…`, `pyproject.toml` `a2dd093e…`, no untracked importable files) must also pass |
 | `cases` | exactly the six frozen cases, in the order above |
 | `output_directory` | absolute, non-placeholder, resolves to the same path as `--output`, strictly outside the checkout, and does not exist yet |
 | `authorized_by` | non-empty and not a placeholder (rejects `<`, `>`, and the words `OWNER`, `TODO`, `FILL` case-insensitively — same rule as E4) |

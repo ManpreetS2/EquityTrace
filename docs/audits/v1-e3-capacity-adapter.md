@@ -7,6 +7,8 @@ Base: `5d26ab024c936592ec4594cfa0794ce4920e5a08` (PR #38), merged with the accep
 `240d3c0f8b4d04b9f1d667e73b16b15b445820ac` (PR #42). Only `scripts/` and `tests/` and this note are changed by this PR. Nothing under
 `src/equitytrace/sec/**` or any other production path is modified here; the E2 production code arrives only through the merge.
 
+> **Newest pin (2026-12-21, EquityTrace #59): `e0db6bcf4b9a5245865b8aeced93eec128b846c4`, `src/equitytrace` tree `a704e2c5c207c58e630c4bbfb5082feb51945134`.** It replaces every older pin named below, including `0d77ac3`. The older text is kept as history.
+
 **Production target: `240d3c0` at the time of this note; re-pinned on 2026-12-20 (EquityTrace #59) to `0d77ac3`, the E2 repair plus the batched filings insert.** `scripts/capacity_code_pin.py` pins the Git tree ids of `src/equitytrace`
 (`a2bb5a618064d93d57acd1efd527e26f931dfbbb` after the re-pin; `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876` before it), `uv.lock` and `pyproject.toml`. Plans, manifests and the self-check record the
 observed ids and whether production files are modified; `--self-check` reports `controls_passed` only when they match and exits

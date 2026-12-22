@@ -4,8 +4,9 @@ The adapter runs `IngestionRepository.ingest_ticker` from the checkout it is lau
 A result is only meaningful for the production code that was reviewed and accepted, so the
 run records and checks the Git tree ids of `src/equitytrace` plus the dependency files
 against the accepted production code: the E2 repair (PR #42, `240d3c0f`) plus the batched
-filings insert (`0d77ac3`) that the E4 memory rehearsal required, re-pinned with owner approval
-on 2026-12-20 (EquityTrace #59). Harness-only commits on top do not change them.
+filings insert (`0d77ac3`), filings keyed by company and accession number (PR #98), small fixes
+from `main` and the `duckdb<2` cap (PR #97), re-pinned to `e0db6bc` with owner approval on
+2026-12-21 (EquityTrace #59). Harness-only commits on top do not change them.
 
 Untracked files under the pinned paths (including ignored ones, except `__pycache__/*.pyc|.pyo`)
 are importable production code that no tree id covers, so they fail the pin. Scope: this
@@ -18,11 +19,11 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path, PurePosixPath
 
-PRODUCTION_SHA = "0d77ac3b23e89af010eacf56a890edf40761676a"
+PRODUCTION_SHA = "e0db6bcf4b9a5245865b8aeced93eec128b846c4"
 PINNED_TREES = {
-    "src/equitytrace": "a2bb5a618064d93d57acd1efd527e26f931dfbbb",
-    "uv.lock": "436ef02aeccf86a68375085bf03aae5fad4bf86b",
-    "pyproject.toml": "41beabe668ca6aee10870429e0f8d78cf2275cfd",
+    "src/equitytrace": "a704e2c5c207c58e630c4bbfb5082feb51945134",
+    "uv.lock": "02f161328351cffce7c35a99c2694d0487a2d39d",
+    "pyproject.toml": "a2dd093e2e56d0067d460eb376091cddd0b581b1",
 }
 
 
