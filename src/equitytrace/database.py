@@ -377,17 +377,18 @@ class NotADatabaseError(duckdb.IOException):
     """The database path names an existing file that is not a DuckDB database."""
 
 
-def _require_database_file(path: Path) -> None:
-    """Reject an existing file without the DuckDB header.
+def _require_file_backed(conn: duckdb.DuckDBPyConnection, path: Path) -> None:
+    """Reject a path DuckDB opened as something other than a database file.
 
-    DuckDB opens some of these (``.json``, ``.csv``) as read views of an in-memory database,
-    so writes would appear to succeed and be lost.
+    It opens some files (``.json``, ``.csv``) as views of an in-memory database, so writes
+    would appear to succeed and be lost. Ask DuckDB rather than reading the file: on POSIX,
+    closing any other handle on a database drops this process's lock on it.
     """
-    if not path.is_file():
-        return
-    with path.open("rb") as handle:
-        header = handle.read(12)
-    if header[8:12] != b"DUCK":
+    row = conn.execute(
+        "SELECT path FROM duckdb_databases() WHERE database_name = current_database()"
+    ).fetchone()
+    if row is None or row[0] is None:
+        conn.close()
         raise NotADatabaseError(f"{path} is not a valid DuckDB database file.")
 
 
@@ -399,10 +400,19 @@ class Database:
 
     def connect(self, *, read_only: bool = False) -> duckdb.DuckDBPyConnection:
         """Open a new DuckDB connection. Caller owns and must close it."""
-        _require_database_file(self.path)
         if not read_only:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = duckdb.connect(str(self.path), read_only=read_only)
+        try:
+            conn = duckdb.connect(str(self.path), read_only=read_only)
+        except duckdb.IOException as exc:
+            if "not a valid DuckDB database file" not in str(exc):
+                raise
+            raise NotADatabaseError(f"{self.path} is not a valid DuckDB database file.") from exc
+        except duckdb.CatalogException as exc:
+            if "in-memory database in read-only mode" not in str(exc):
+                raise
+            raise NotADatabaseError(f"{self.path} is not a valid DuckDB database file.") from exc
+        _require_file_backed(conn, self.path)
         # Reduce DuckDB peak memory during large Company Facts upserts.
         if not read_only:
             conn.execute("SET preserve_insertion_order=false")

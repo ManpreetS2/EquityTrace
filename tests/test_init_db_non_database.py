@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -50,3 +52,21 @@ def test_init_db_creates_and_reopens_a_database(tmp_path: Path, name: str) -> No
     for _ in range(2):
         result = runner.invoke(app, ["init-db", "--database", str(tmp_path / name)])
         assert result.exit_code == 0, result.output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file locks")
+def test_a_second_connection_keeps_the_lock_on_the_database(tmp_path: Path) -> None:
+    path = tmp_path / "locked.duckdb"
+    first = Database(path).connect()
+    try:
+        Database(path).connect().close()
+        other = subprocess.run(
+            [sys.executable, "-c", "import duckdb, sys; duckdb.connect(sys.argv[1])", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert other.returncode != 0
+        assert "lock" in other.stderr.lower()
+    finally:
+        first.close()
