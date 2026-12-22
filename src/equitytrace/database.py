@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import shutil
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -403,6 +405,7 @@ class Database:
 
     def initialize(self) -> None:
         """Create tables and indexes idempotently."""
+        _recover_unreplayable_log(self.path)
         with self.session() as conn:
             conn.execute(SCHEMA_SQL)
             _ensure_market_symbol_mapping_schema(conn)
@@ -556,6 +559,54 @@ def _ensure_exact_fact_ids(conn: duckdb.DuckDBPyConnection) -> None:
     except BaseException:
         conn.execute("ROLLBACK")
         raise
+
+
+def _recover_unreplayable_log(path: Path) -> None:
+    """Reopen a database left by an upgrade that was stopped partway (#106).
+
+    DuckDB 1.5 cannot replay some schema changes from its write-ahead log when it opens the
+    file directly, so every command fails. Attaching the file to an in-memory database replays
+    the same log. Both files are copied aside first.
+    """
+    path = path.resolve()  # DuckDB keeps the log beside a link's target.
+    log = Path(f"{path}.wal")
+    if not log.exists():
+        return
+    try:
+        # Read-only, so a failed replay leaves both files exactly as they were.
+        duckdb.connect(str(path), read_only=True).close()
+        return
+    except duckdb.ConnectionException:
+        return  # This process already has it open, so its log has been replayed.
+    except duckdb.Error as exc:
+        if "replaying WAL file" not in str(exc):
+            raise
+    # A new name for every attempt: a rerun must not overwrite the copies of an earlier one.
+    stamp = time.time_ns()
+    for part in (path, log):
+        _copy_whole(part, Path(f"{part}.{stamp}.before-recovery"))
+    logger.warning(
+        "Recovering %s after an interrupted upgrade; copies kept as *.%s.before-recovery",
+        path,
+        stamp,
+    )
+    conn = duckdb.connect()
+    try:
+        quoted = str(path).replace("'", "''")
+        conn.execute(f"ATTACH '{quoted}' AS recovering")
+        conn.execute("CHECKPOINT recovering")
+    finally:
+        conn.close()
+
+
+def _copy_whole(source: Path, target: Path) -> None:
+    """Copy so that `target` is either complete or absent, even if the disk fills up."""
+    partial = Path(f"{target}.partial")
+    try:
+        shutil.copy2(source, partial)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 _FILINGS_COLUMNS = (
