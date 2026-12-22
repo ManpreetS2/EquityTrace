@@ -573,7 +573,8 @@ def main(argv=None):
     if args.worker:
         worker(args.output)
     elif args.minimal_open:
-        with duckdb.connect(str(args.output / "synthetic.duckdb")) as conn:
+        # Open as the product does, then close without reading any index (issue #114).
+        with Database(args.output / "synthetic.duckdb").session() as conn:
             conn.execute("SELECT 1")
     elif args.verify or args.verify_normal:
         verify_case(args.output, normal_exit=args.verify_normal)
