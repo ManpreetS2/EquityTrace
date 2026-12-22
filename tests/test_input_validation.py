@@ -92,9 +92,9 @@ def test_market_cap_must_be_a_positive_number(
 )
 def test_common_placeholders_are_rejected(email: str) -> None:
     with pytest.raises(ConfigurationError):
-        Settings(EQUITYTRACE_SEC_EMAIL=email, _env_file=None).require_sec_identity()
+        _settings(email).require_sec_email()
 
 
 @pytest.mark.parametrize("email", ["user@example.xn--p1ai", "jo@yourstory.com", "name@acme.io"])
 def test_real_looking_addresses_are_kept(email: str) -> None:
-    Settings(EQUITYTRACE_SEC_EMAIL=email, _env_file=None).require_sec_identity()
+    _settings(email).require_sec_email()
