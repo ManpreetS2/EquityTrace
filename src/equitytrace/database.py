@@ -373,6 +373,24 @@ CREATE INDEX IF NOT EXISTS idx_portfolio_equity_run ON portfolio_equity(run_id);
 )
 
 
+class NotADatabaseError(duckdb.IOException):
+    """The database path names an existing file that is not a DuckDB database."""
+
+
+def _require_database_file(path: Path) -> None:
+    """Reject an existing file without the DuckDB header.
+
+    DuckDB opens some of these (``.json``, ``.csv``) as read views of an in-memory database,
+    so writes would appear to succeed and be lost.
+    """
+    if not path.is_file():
+        return
+    with path.open("rb") as handle:
+        header = handle.read(12)
+    if header[8:12] != b"DUCK":
+        raise NotADatabaseError(f"{path} is not a valid DuckDB database file.")
+
+
 class Database:
     """Thin wrapper around a DuckDB database file."""
 
@@ -381,6 +399,7 @@ class Database:
 
     def connect(self, *, read_only: bool = False) -> duckdb.DuckDBPyConnection:
         """Open a new DuckDB connection. Caller owns and must close it."""
+        _require_database_file(self.path)
         if not read_only:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = duckdb.connect(str(self.path), read_only=read_only)
