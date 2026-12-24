@@ -12,6 +12,8 @@ from types import FrameType
 
 import duckdb
 
+from equitytrace.models import compute_fact_id
+
 # DuckDB currently requires the ``pytz`` package at runtime when reading
 # TIMESTAMPTZ columns into Python, even though application code uses zoneinfo.
 logger = logging.getLogger(__name__)
@@ -555,7 +557,55 @@ class Database:
                     "Key filings by issuer and accession number so shared filings are kept",
                 ],
             )
+            _ensure_exact_fact_ids(conn)
         logger.info("Initialized DuckDB schema at %s", self.path)
+
+
+_FACT_ID_COLUMNS = (
+    "cik",
+    "taxonomy",
+    "concept",
+    "unit",
+    "start_date",
+    "end_date",
+    "accession_number",
+    "form",
+    "fiscal_year",
+    "fiscal_period",
+    "frame",
+    "value",
+)
+
+
+def _ensure_exact_fact_ids(conn: duckdb.DuckDBPyConnection) -> None:
+    """Once per database, re-key facts whose ID was built from a rounded value.
+
+    Only values that ten significant digits cannot hold exactly are affected. A
+    fact that was already dropped as a duplicate comes back only on re-ingest.
+    """
+    version = "1.1.0-a"
+    if conn.execute("SELECT 1 FROM schema_migrations WHERE version = ?", [version]).fetchone():
+        return
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        cursor = conn.execute(f"SELECT fact_id, {', '.join(_FACT_ID_COLUMNS)} FROM financial_facts")
+        renamed: list[list[str]] = []
+        while rows := cursor.fetchmany(10_000):
+            for old_id, *values in rows:
+                fact = dict(zip(_FACT_ID_COLUMNS, values, strict=True))
+                if float(f"{fact['value']:.10g}") != fact["value"]:
+                    renamed.append([compute_fact_id(fact), old_id])
+        if renamed:
+            conn.executemany("UPDATE financial_facts SET fact_id = ? WHERE fact_id = ?", renamed)
+            logger.info("Re-keyed %d facts whose IDs used a rounded value", len(renamed))
+        conn.execute(
+            "INSERT INTO schema_migrations (version, notes) VALUES (?, ?)",
+            [version, "Fact IDs use the exact value"],
+        )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 _FILINGS_COLUMNS = (

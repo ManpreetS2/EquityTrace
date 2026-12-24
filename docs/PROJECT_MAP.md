@@ -289,7 +289,7 @@ Additive repairs (existing DBs):
 
 Migration labels in `schema_migrations`: `0.2.0`, `0.3.0-a`, legacy `0.3.0a`,
 `0.3.0-a1`, `0.3.0-a2`, `0.3.0-b`, `0.3.0-c`, `1.0.0-a`,
-`1.0.0-b`.
+`1.0.0-b`, `1.1.0-a` (fact IDs use the exact value).
 
 | Table | Written by | Notes |
 | --- | --- | --- |
