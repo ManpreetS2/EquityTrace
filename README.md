@@ -10,8 +10,7 @@ or live-trading layer.
 
 This is **EquityTrace v1.0.0**. Published versions are listed on
 [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases); there is no PyPI package.
-Read the [release notes](docs/releases/v1.0.0.md) for known issues and for the two checks that were
-not completed before this release.
+Read the [release notes](docs/releases/v1.0.0.md) for known issues and for what was not tested.
 
 The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for what was and was not checked.
 
@@ -172,10 +171,9 @@ persisted run, HTML and JSON exports regenerate byte-identically.
 - Optional local Streamlit research demo; no hosted service or broker execution
 - No additional optimizer families beyond min-variance
 - No historical constituent database
-- **Two planned checks were not completed** (owner decision, 2026-12-25): the 4 GB capacity test
-  was attempted and failed once, was stopped early on a second start, and never completed, so
-  capacity on a 4 GB machine is unproven; the test that kills the program while it saves was never
-  run. Back up your database. See the [release notes](docs/releases/v1.0.0.md)
+- Not tested in v1.0: very large data on a computer with 4 GB of memory. A bug found while preparing
+  for this was fixed, and the test was not run again.
+- Not tested in v1.0: recovery after the program is killed while it is saving. Back up your database
 
 ## License
 

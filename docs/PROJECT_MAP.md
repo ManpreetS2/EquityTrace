@@ -158,7 +158,7 @@ Offline qualification ownership:
   publication, contradictory views, exact storage and rollback guarantees.
 
 * `scripts/qualify_sec_capacity.py` with the `capacity_*.py` modules: the nine-case E4 capacity
-  test. No case has completed: it failed once on 2026-12-21 and was stopped early on 2026-12-25.
+  test. It has not passed; see `releases/v1.0-readiness.md`.
 
 v1.0.0 is released without a passing capacity or crash test (owner decision, 2026-12-25).
 Before later repairs, large-text input exceeded the provisional 1-GiB process target; existing admission limits

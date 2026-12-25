@@ -1,9 +1,8 @@
 # Start here
 
 Exact commands for EquityTrace **v1.0.0**. Read the
-[release notes](docs/releases/v1.0.0.md) first: they list the known issues and the
-two checks (capacity on a 4 GB machine, and recovery from a killed process) that
-were not completed for this release.
+[release notes](docs/releases/v1.0.0.md) first: they list the known issues and
+what was not tested.
 
 Read [PROJECT.md](PROJECT.md) and [release readiness](docs/releases/v1.0-readiness.md) for scope and what was checked. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
 [docs/architecture.md](docs/architecture.md) and [docs/metrics.md](docs/metrics.md)

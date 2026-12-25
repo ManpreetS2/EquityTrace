@@ -3,9 +3,8 @@
 The approved planning entry point is [PROJECT.md](../PROJECT.md). See [readiness](releases/v1.0-readiness.md) for what was and was not checked.
 
 Status (2026-12-25): v1.0.0 is feature complete. The owner decided to release it without a
-completed capacity test (E4) or crash test (E5), and accepts both as known limitations. E4 was
-attempted on 2026-12-21 on an older commit and failed at its first case; the cause was fixed. A
-second start on 2026-12-25 was stopped by the owner before any case finished. E5 was never run.
+completed capacity test (E4) or crash test (E5), and accepts both as known limitations. The record
+of both is in [readiness](releases/v1.0-readiness.md).
 Whether v1.0.0 is published yet is shown on
 [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases).
 
