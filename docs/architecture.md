@@ -16,8 +16,8 @@ Market data
 Market analytics
 Portfolio/backtest — native weight-return research (v0.3c)
 Research strategies — typed JSON + research CLI (v1.0 Milestone 1)
-Presentation/HTML report and deterministic JSON exports (v1.0 candidate)
-Optional local synthetic Streamlit demo (v1.0 candidate)
+Presentation/HTML report and deterministic JSON exports (v1.0)
+Optional local synthetic Streamlit demo (v1.0)
 ```
 
 ## Layers
@@ -185,13 +185,12 @@ offline document with inline SVG charts; JSON exports (`request.json`,
 metadata. Report-generation success is distinct from research status
 (SUCCESS / UNAVAILABLE / FAILED). There is no schema change for this milestone.
 v1.0 Milestone 3 productizes the completed CLI + offline HTML workflow, ships an
-offline synthetic demonstration (`scripts/demo_research.py`), and prepares
-package version `1.0.0`. Publishing the annotated `v1.0.0` tag / GitHub Release
-is a separate approval step. Additional optimizers remain out of scope.
+offline synthetic demonstration (`scripts/demo_research.py`), and sets
+package version `1.0.0`. Additional optimizers remain out of scope.
 
-The candidate also includes an optional local Streamlit presentation layer in `ui/`.
+v1.0 also includes an optional local Streamlit presentation layer in `ui/`.
 `demo/service.py` reuses the research engine and repositories; `demo/views.py` transforms
 persisted results for display without changing financial calculations. Synthetic preparation
 uses a verified scratch database, separate from the configured research database. The UI
-does not ingest live data. See `docs/releases/v1.0-readiness.md` for verification and the
-outstanding SEC capacity, crash qualification, and integration gates.
+does not ingest live data. See `docs/releases/v1.0-readiness.md` for verification and for
+the SEC capacity and crash tests that were not completed.

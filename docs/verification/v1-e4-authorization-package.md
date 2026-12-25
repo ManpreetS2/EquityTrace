@@ -1,7 +1,8 @@
 # EquityTrace v1.0 — E4 Capacity Qualification Authorization Package
 
 **Status:** **PREPARATION TEMPLATE — NOT AUTHORIZED.** Agents must never fill in, sign, or execute this package.
-**Earlier run:** E4 was run once on 2026-12-21 and failed (EquityTrace #59). That authorization is spent. A new run needs a new authorization file and a new output directory; `e4-capacity-run-01` is already used and is refused.
+**Earlier runs:** E4 failed on 2026-12-21, and a second start on 2026-12-25 was stopped before any case finished (EquityTrace #59). Both authorizations are spent. A new run needs a new authorization file and a new output directory; `e4-capacity-run-01` and `e4-capacity-run-02` are already used.
+**v1.0.0:** released without E4 by owner decision (2026-12-25). Keep this package for a later run.
 **Pin Hold:** Held PRs `#49` and `#50` remain excluded until after E4 (or require explicit full re-pin per `v1-e2-e3-e4-owner-packet.md` §7).
 
 ---

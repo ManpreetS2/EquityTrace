@@ -2,6 +2,9 @@
 
 ## Current candidate and historical handoff
 
+Current source (2026-12-25): v1.0.0, built from `candidate/equitytrace-v1-rc-2026-12-17`; see the first
+section of [release readiness](releases/v1.0-readiness.md). Everything below is older history.
+
 The isolated v1.0 candidate combines the #38 baseline, reviewed E2/E3/E5 inputs, and the approved #36 planning files. The current draft PR and exact HEAD, checks, and independent review must be read from GitHub; prior source reviews do not certify the combined SHA. See [PROJECT.md](../PROJECT.md) and [release readiness](releases/v1.0-readiness.md). The instructions immediately below preserve the earlier #35 Windows handoff as historical context; do not assume its old branch, checkout, or no-UI wording is the current assignment. The existing optional Streamlit demo is local and synthetic. Capacity and crash termination remain separately unauthorized.
 
 ## Historical active state and release boundaries

@@ -1,6 +1,7 @@
 # EquityTrace v1.0 — E5 Crash / Process-Termination Qualification Package
 
 **Status:** **PREPARATION TEMPLATE — NOT AUTHORIZED.** Agents must never fill in, sign, or execute this package. Separate from E4 capacity qualification (`v1-e4-authorization-package.md`); an E4 authorization file can never authorize E5 (different schema and statement).
+**v1.0.0:** released without E5 by owner decision (2026-12-25). E5 was never run. Keep this package for a later run.
 
 `scripts/qualify_sec_recovery.py --execute-authorized` deliberately terminates synthetic qualification workers with `process.kill()` (six cases). It is gated by an external owner-signed authorization file, exactly like E4:
 

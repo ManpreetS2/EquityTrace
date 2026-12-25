@@ -8,10 +8,12 @@ statements, fundamental factors, and research backtests you can validate, run,
 inspect, and export—with a CLI, standalone reports, and an optional local demo UI. There is no broker
 or live-trading layer.
 
-Latest published release: **v0.3.2**. This tree prepares **v1.0.0** (release
-candidate / not yet published as a GitHub Release).
+This is **EquityTrace v1.0.0**. Published versions are listed on
+[GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases); there is no PyPI package.
+Read the [release notes](docs/releases/v1.0.0.md) for known issues and for the two checks that were
+not completed before this release.
 
-The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for current candidate boundaries and uncompleted gates.
+The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for what was and was not checked.
 
 ## Core capabilities
 
@@ -66,7 +68,7 @@ uv run python scripts/demo_research.py
 
 Synthetic NAV paths are research illustrations, **not** historical investment
 performance and **not** advice. The demo does not certify live SEC ingestion
-capacity or crash recovery; those release gates are tracked separately.
+capacity or crash recovery; neither was proven for v1.0.0 (see Limitations).
 
 ## Research workflow
 
@@ -170,7 +172,10 @@ persisted run, HTML and JSON exports regenerate byte-identically.
 - Optional local Streamlit research demo; no hosted service or broker execution
 - No additional optimizer families beyond min-variance
 - No historical constituent database
-- v1.0.0 is prepared here but **not** tagged/published until explicit approval
+- **Two planned checks were not completed** (owner decision, 2026-12-25): the 4 GB capacity test
+  was attempted and failed once, was stopped early on a second start, and never completed, so
+  capacity on a 4 GB machine is unproven; the test that kills the program while it saves was never
+  run. Back up your database. See the [release notes](docs/releases/v1.0.0.md)
 
 ## License
 

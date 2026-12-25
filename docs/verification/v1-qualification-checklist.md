@@ -1,6 +1,8 @@
 # EquityTrace v1.0 — E4 and E5 qualification checklist
 
-Status: **preparation only**. E4 and E5 are separate owner-authorized gates.
+Status: **not required for v1.0.0** (owner decision, 2026-12-25; see
+[readiness](../releases/v1.0-readiness.md)). E4 never passed and E5 was never run. Keep this
+checklist for a later run. E4 and E5 are separate owner-authorized gates.
 No checkout instruction, dry probe, normal recovery control, or manifest
 generation authorizes qualification or process termination.
 
@@ -12,10 +14,10 @@ generation authorizes qualification or process termination.
    git rev-parse HEAD
    git rev-parse HEAD | grep -E '^[0-9a-f]{40}$'
    ```
-   PR #56 (head `490cedc`), PR #58, and PR #64 are independently approved
-   for candidate inclusion. Their individual green CI is not evidence for the
-   combined candidate: rerun the complete release gate and record its exact
-   head before any qualification decision.
+   The candidate branch is `candidate/equitytrace-v1-rc-2026-12-17`. The content of
+   PR #56, PR #58 and PR #64 is already in it; do not merge those PRs again. Run the
+   complete release gate on the exact head and record it before any qualification
+   decision.
 2. Verify production pins and required offline tools.
    ```bash
    uv lock --check --offline

@@ -1,11 +1,13 @@
 # Roadmap
 
-The approved planning entry point is [PROJECT.md](../PROJECT.md). Candidate implementation, review, integration, CI, qualification and release are distinct statuses; see [readiness](releases/v1.0-readiness.md).
+The approved planning entry point is [PROJECT.md](../PROJECT.md). See [readiness](releases/v1.0-readiness.md) for what was and was not checked.
 
-Current candidate status (2026-10-30): the optional local synthetic research demo and
-hardening are implemented on stacked draft branches. v1.0 publication remains blocked by
-SEC capacity qualification, crash qualification and final integration approval. See
-[release readiness](releases/v1.0-readiness.md) for evidence and exact boundaries.
+Status (2026-12-25): v1.0.0 is feature complete. The owner decided to release it without a
+completed capacity test (E4) or crash test (E5), and accepts both as known limitations. E4 was
+attempted on 2026-12-21 on an older commit and failed at its first case; the cause was fixed. A
+second start on 2026-12-25 was stopped by the owner before any case finished. E5 was never run.
+Whether v1.0.0 is published yet is shown on
+[GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases).
 
 ### v0.1
 
@@ -69,15 +71,19 @@ narrow skfolio minimum-variance adapter.
 Not in v0.3c: HRP, Black-Litterman, CVaR, risk budgeting, max-turnover
 optimization, or skfolio transaction-cost modeling (EquityTrace costs stay native).
 
-### v1.0 (release candidate `1.0.0`; GitHub Release not published yet)
+### v1.0 / v1.0.0
 
-Latest **published** release remains **v0.3.2** until the annotated `v1.0.0` tag
-and GitHub Release are explicitly approved after review.
-
-* Milestone 1: typed ResearchStrategy JSON + `research validate|run|show` (**implemented in candidate**)
+* Milestone 1: typed ResearchStrategy JSON + `research validate|run|show` (completed)
 * Milestone 2: standalone HTML research report + deterministic JSON export
-  (`research report|export`) (**implemented in candidate**)
-* Milestone 3: productization, offline synthetic demo, docs, version `1.0.0`
-  (**this release candidate**)
+  (`research report|export`) (completed)
+* Milestone 3: productization, offline synthetic demo, docs, version `1.0.0` (completed)
+* Not completed, accepted by the owner: capacity test on a 4 GB machine (E4) and
+  process-kill crash test (E5)
 * Interface freeze: CLI, typed strategy JSON, persisted results and offline HTML/JSON remain authoritative. The existing optional local Streamlit synthetic demo uses the same services; no hosted product or new UI scope is implied.
 * Release notes: `docs/releases/v1.0.0.md`
+
+### After v1.0
+
+Bug fixes that are drafted but not in v1.0.0 are listed as known issues in the
+[release notes](releases/v1.0.0.md). E4 and E5 can still be run later; each needs a new
+owner authorization.
