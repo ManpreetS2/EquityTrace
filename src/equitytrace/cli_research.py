@@ -24,12 +24,6 @@ from equitytrace.strategy.models import fingerprint_request, fingerprint_strateg
 console = Console()
 err_console = Console(stderr=True)
 
-
-def _print_fingerprint(digest: str) -> None:
-    """Print the fingerprint on one unwrapped line so it stays copyable on narrow terminals."""
-    console.print(f"fingerprint={digest}", soft_wrap=True, markup=False, highlight=False)
-
-
 research_app = typer.Typer(
     name="research",
     help=("Typed research strategies: validate, run, show, report, and export persisted results."),
@@ -55,6 +49,11 @@ def _fmt(value: float | None) -> str:
     if value is None:
         return "—"
     return f"{value:.6g}"
+
+
+def _print_fingerprint(digest: str) -> None:
+    # Keep the copyable identifier outside width-constrained panels.
+    console.print(f"fingerprint={digest}", soft_wrap=True, markup=False, highlight=False)
 
 
 @research_app.command("validate")

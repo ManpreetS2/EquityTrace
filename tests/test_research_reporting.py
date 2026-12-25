@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -30,7 +30,6 @@ from equitytrace.portfolio.models import (
     WeightTransition,
 )
 from equitytrace.reporting.export import (
-    PERFORMANCE_DISCLAIMER,
     export_run_json,
     render_request_export,
     render_result_export,
@@ -93,7 +92,7 @@ def _crafted_result(
         rebalances=rebalances,
         equity=equity,
         audit=audit,
-        package_version="1.0.0.dev0",
+        package_version="1.0.0",
     )
 
 
@@ -121,7 +120,6 @@ def test_success_report_identity_metrics_and_charts(
     assert digest in html
     assert loaded.package_version in html
     assert "Research status: SUCCESS" in html
-    assert PERFORMANCE_DISCLAIMER in html
     assert "Research status: FAILED" not in html
     assert "Research status: UNAVAILABLE" not in html
     assert loaded.metrics is not None
@@ -251,6 +249,7 @@ def test_unavailable_and_failed_reports_do_not_imply_success() -> None:
     assert "factor_universe_too_small" in html_u
     assert ADJUSTED_HISTORY_WARNING in html_u
     assert "Performance metrics are unavailable for this non-successful" in html_u
+    assert "hypothetical, backtested research results" in html_u
     assert 'class="metric-grid"' not in html_u
     assert 'class="metric-card"' not in html_u
     assert "Final NAV" not in html_u
@@ -260,6 +259,7 @@ def test_unavailable_and_failed_reports_do_not_imply_success() -> None:
     assert "future_signal" in html_f
     assert "Audit passed: <strong>False</strong>" in html_f
     assert "Performance metrics are unavailable for this non-successful" in html_f
+    assert "hypothetical, backtested research results" in html_f
     assert 'class="metric-grid"' not in html_f
     assert 'class="metric-card"' not in html_f
     assert "0.0000%" not in html_f
@@ -341,8 +341,10 @@ def test_export_roundtrip_and_fingerprint(
     digest = fingerprint_request(loaded.request)
     assert request_payload["export_metadata"]["economic_fingerprint"] == digest
     assert result_payload["export_metadata"]["economic_fingerprint"] == digest
-    assert request_payload["export_metadata"]["performance_disclaimer"] == PERFORMANCE_DISCLAIMER
-    assert result_payload["export_metadata"]["performance_disclaimer"] == PERFORMANCE_DISCLAIMER
+    phrase = "hypothetical, backtested research results, not actual trading performance"
+    assert phrase in request_payload["export_metadata"]["notice"]
+    assert phrase in result_payload["export_metadata"]["notice"]
+    assert phrase in render_research_report(loaded)
     assert request_payload["request"]["factor"] == loaded.request.factor
     assert result_payload["result"]["run_id"] == loaded.run_id
     assert result_payload["result"]["status"] == loaded.status.value
@@ -641,22 +643,39 @@ def test_timestamps_are_utc_and_timezone_independent(
     html_default = render_research_report(loaded)
     assert expected_created in html_default
 
-    # time.tzset() does not exist on Windows; there the process timezone cannot be
-    # switched at runtime, so the renders below run in the machine's own timezone.
-    # The UTC assertions that follow still apply on every platform.
+    # Exercise aware non-UTC inputs on every platform, including Windows.
+    for offset in (-8, 9):
+        zone = timezone(timedelta(hours=offset))
+        shifted = loaded.model_copy(
+            update={
+                "created_at": loaded.created_at.astimezone(zone),
+                "rebalances": tuple(
+                    rebalance.model_copy(
+                        update={"decision_at": rebalance.decision_at.astimezone(zone)}
+                    )
+                    for rebalance in loaded.rebalances
+                ),
+            }
+        )
+        assert render_research_report(shifted) == html_default
+
+    # Only POSIX exposes process-wide timezone switching. UTC/input checks above
+    # and below remain mandatory even when tzset is absent.
     tzset = getattr(time, "tzset", None)
-
-    def _render_in(tz_name: str) -> str:
-        monkeypatch.setenv("TZ", tz_name)
-        if tzset is not None:
-            tzset()
-        return render_research_report(loaded)
-
     previous_tz = os.environ.get("TZ")
     try:
-        html_west = _render_in("America/Los_Angeles")
-        html_east = _render_in("Asia/Tokyo")
-        html_utc = _render_in("UTC")
+        monkeypatch.setenv("TZ", "America/Los_Angeles")
+        if tzset is not None:
+            tzset()
+        html_west = render_research_report(loaded)
+        monkeypatch.setenv("TZ", "Asia/Tokyo")
+        if tzset is not None:
+            tzset()
+        html_east = render_research_report(loaded)
+        monkeypatch.setenv("TZ", "UTC")
+        if tzset is not None:
+            tzset()
+        html_utc = render_research_report(loaded)
     finally:
         if previous_tz is None:
             os.environ.pop("TZ", None)

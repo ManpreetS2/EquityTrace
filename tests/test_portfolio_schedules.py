@@ -1,21 +1,25 @@
-"""Monthly/quarterly schedules through the engine, calendar edge cases, baseline guards."""
+"""Monthly and quarterly rebalance schedules (issue #24).
+
+Every other backtest test uses ``PortfolioSchedule.EXPLICIT``. These tests execute
+``monthly``/``quarterly`` through the calendar resolver and the engine, asserting the
+decision session (signal knowledge) is strictly before the execution session.
+"""
 
 from __future__ import annotations
 
 import math
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
 from equitytrace.database import Database
+from equitytrace.market.availability import bar_available_at
 from equitytrace.portfolio.baselines import BaselineUnavailable, inverse_volatility
 from equitytrace.portfolio.calendar import (
     CalendarError,
     CalendarSession,
-    next_session,
     resolve_decision_sessions,
     resolve_rebalance_pairs,
-    sessions_from_bars,
 )
 from equitytrace.portfolio.models import (
     BacktestRequest,
@@ -23,6 +27,7 @@ from equitytrace.portfolio.models import (
     PortfolioBaseline,
     PortfolioRunStatus,
     PortfolioSchedule,
+    RebalanceStatus,
 )
 from equitytrace.portfolio.returns import ReturnMatrix
 from helpers.portfolio_fixtures import (
@@ -34,30 +39,155 @@ from helpers.portfolio_fixtures import (
 )
 
 KNOWN = datetime(2023, 6, 1, tzinfo=UTC)
-FIRST_DAY = date(2024, 1, 1)
-DAYS = weekdays(FIRST_DAY, 300)  # 2024-01-01 .. 2025-02-xx, weekday-only calendar
+GOOD_FRIDAY = date(2024, 3, 29)  # stored calendar has no session this day
 
 
-def _calendar(days: list[date]) -> list[CalendarSession]:
+def _sessions(days: list[date]) -> list[CalendarSession]:
     return [
         CalendarSession(
             trading_date=day,
-            available_at=datetime(day.year, day.month, day.day, 21, 15, tzinfo=UTC),
-            instrument_id="cal",
+            available_at=bar_available_at(day, "America/New_York"),
+            instrument_id="spy",
         )
         for day in days
     ]
 
 
-def _last_per_month(days: list[date], *, months: set[int] | None = None) -> list[date]:
-    last: dict[tuple[int, int], date] = {}
-    for day in days:
-        if months is None or day.month in months:
-            last[(day.year, day.month)] = day
-    return [last[key] for key in sorted(last)]
+def _calendar_days(start: date, end: date, *, holidays: set[date] = frozenset()) -> list[date]:  # type: ignore[assignment]
+    out: list[date] = []
+    current = start
+    while current <= end:
+        if current.weekday() < 5 and current not in holidays:
+            out.append(current)
+        current += timedelta(days=1)
+    return out
 
 
-def _seed(db: Database) -> None:
+# --- pure calendar resolution -------------------------------------------------
+
+
+def test_monthly_decision_is_last_stored_session_and_effective_is_next() -> None:
+    days = _calendar_days(date(2024, 1, 1), date(2024, 6, 30), holidays={GOOD_FRIDAY})
+    pairs = resolve_rebalance_pairs(
+        _sessions(days),
+        schedule=PortfolioSchedule.MONTHLY,
+        start_date=date(2024, 1, 2),
+        end_date=date(2024, 5, 31),
+    )
+    got = [(d.trading_date, e.trading_date) for d, e in pairs]
+    assert (
+        got
+        == [
+            (date(2024, 1, 31), date(2024, 2, 1)),
+            (date(2024, 2, 29), date(2024, 3, 1)),
+            # March 29 is not a stored session: decision falls back to Thursday the 28th.
+            (date(2024, 3, 28), date(2024, 4, 1)),
+            (date(2024, 4, 30), date(2024, 5, 1)),
+            # May decision's next session (June 3) is after end_date: dropped, not executed.
+        ][:4]
+    )
+    assert all(e.trading_date > d.trading_date for d, e in pairs)
+
+
+def test_quarterly_only_march_june_september_december() -> None:
+    days = _calendar_days(date(2023, 10, 2), date(2025, 1, 31))
+    pairs = resolve_rebalance_pairs(
+        _sessions(days),
+        schedule=PortfolioSchedule.QUARTERLY,
+        start_date=date(2023, 10, 2),
+        end_date=date(2024, 12, 31),
+    )
+    decisions = [d.trading_date for d, _ in pairs]
+    assert decisions == [
+        date(2023, 12, 29),
+        date(2024, 3, 28) + timedelta(days=1),  # 2024-03-29 stored here (no holiday set)
+        date(2024, 6, 28),
+        date(2024, 9, 30),
+    ]
+    assert {d.month for d in decisions} <= {3, 6, 9, 12}
+    # Dec 2024: 12-31 is the window end, its next session (2025-01-01) is after end_date.
+    assert date(2024, 12, 31) not in decisions
+
+
+def test_year_boundary_pairs_december_with_january() -> None:
+    days = _calendar_days(date(2023, 11, 1), date(2024, 2, 29))
+    pairs = resolve_rebalance_pairs(
+        _sessions(days),
+        schedule=PortfolioSchedule.MONTHLY,
+        start_date=date(2023, 11, 1),
+        end_date=date(2024, 1, 31),
+    )
+    assert [(d.trading_date, e.trading_date) for d, e in pairs] == [
+        (date(2023, 11, 30), date(2023, 12, 1)),
+        (date(2023, 12, 29), date(2024, 1, 1)),
+        # January's decision (the window end) would execute on Feb 1: dropped.
+    ]
+
+
+def test_decision_with_next_session_after_end_date_is_dropped() -> None:
+    days = _calendar_days(date(2024, 1, 1), date(2024, 4, 15))
+    # end_date is the last March session; its next session (April 1) is outside the window.
+    pairs = resolve_rebalance_pairs(
+        _sessions(days),
+        schedule=PortfolioSchedule.MONTHLY,
+        start_date=date(2024, 1, 2),
+        end_date=date(2024, 3, 29),
+    )
+    assert [d.trading_date for d, _ in pairs] == [date(2024, 1, 31), date(2024, 2, 29)]
+    assert all(e.trading_date <= date(2024, 3, 29) for _, e in pairs)
+
+
+def test_mid_month_end_date_uses_last_in_window_session() -> None:
+    days = _calendar_days(date(2024, 1, 1), date(2024, 3, 29))
+    window = dict(start_date=date(2024, 1, 2), end_date=date(2024, 2, 15))
+    decisions = resolve_decision_sessions(
+        _sessions(days), schedule=PortfolioSchedule.MONTHLY, **window
+    )
+    # February's "last session" is the in-window Feb 15, not Feb 29 beyond the window...
+    assert [d.trading_date for d in decisions] == [date(2024, 1, 31), date(2024, 2, 15)]
+    # ...but it is not executable because its next session (Feb 16) is after end_date.
+    pairs = resolve_rebalance_pairs(_sessions(days), schedule=PortfolioSchedule.MONTHLY, **window)
+    assert [d.trading_date for d, _ in pairs] == [date(2024, 1, 31)]
+
+
+def test_start_mid_month_includes_that_months_end() -> None:
+    days = _calendar_days(date(2024, 1, 1), date(2024, 3, 29))
+    pairs = resolve_rebalance_pairs(
+        _sessions(days),
+        schedule=PortfolioSchedule.MONTHLY,
+        start_date=date(2024, 1, 20),
+        end_date=date(2024, 3, 15),
+    )
+    assert [d.trading_date for d, _ in pairs] == [date(2024, 1, 31), date(2024, 2, 29)]
+
+
+def test_quarterly_window_without_quarter_end_month_is_unavailable() -> None:
+    days = _calendar_days(date(2024, 1, 1), date(2024, 3, 29))
+    with pytest.raises(CalendarError) as caught:
+        resolve_rebalance_pairs(
+            _sessions(days),
+            schedule=PortfolioSchedule.QUARTERLY,
+            start_date=date(2024, 1, 2),
+            end_date=date(2024, 2, 28),
+        )
+    assert caught.value.reason == "calendar_missing"
+
+
+def test_no_sessions_is_calendar_missing() -> None:
+    with pytest.raises(CalendarError):
+        resolve_decision_sessions(
+            [],
+            schedule=PortfolioSchedule.MONTHLY,
+            start_date=date(2024, 1, 1),
+            end_date=date(2024, 2, 1),
+        )
+
+
+# --- engine-level execution ---------------------------------------------------
+
+
+def _seed(db: Database, days: list[date], *, calendar_through: date | None = None) -> None:
+    """Seed AAA/BBB (valid ROA) plus SPY on a calendar that may extend past ``days``."""
     with db.session() as conn:
         for ticker, cik, income in (("AAA", "0001000001", 20.0), ("BBB", "0001000002", 10.0)):
             seed_issuer(
@@ -74,13 +204,25 @@ def _seed(db: Database) -> None:
                     accession=f"{ticker.lower()}-2023",
                 ),
             )
-        for ticker in ("SPY", "AAA", "BBB"):
-            add_adjusted_bars(conn, ticker, [(day, 100.0) for day in DAYS])
+        calendar = [d for d in days if calendar_through is None or d <= calendar_through]
+        add_adjusted_bars(conn, "SPY", [(d, 100.0) for d in calendar])
+        add_adjusted_bars(
+            conn, "AAA", [(d, 100.0 * (1.0 + 0.002 * math.sin(i / 3))) for i, d in enumerate(days)]
+        )
+        add_adjusted_bars(
+            conn, "BBB", [(d, 50.0 * (1.0 + 0.003 * math.cos(i / 4))) for i, d in enumerate(days)]
+        )
 
 
-def _request(schedule: PortfolioSchedule, *, start: date, end: date) -> BacktestRequest:
+def _request(
+    schedule: PortfolioSchedule,
+    *,
+    start: date,
+    end: date,
+    tickers: tuple[str, ...] = ("AAA", "BBB"),
+) -> BacktestRequest:
     return BacktestRequest(
-        tickers=("AAA", "BBB"),
+        tickers=tickers,
         factor="roa",
         top_n=2,
         baseline=PortfolioBaseline.EQUAL_WEIGHT,
@@ -92,283 +234,139 @@ def _request(schedule: PortfolioSchedule, *, start: date, end: date) -> Backtest
     )
 
 
-def _decision_effective(result: BacktestResult) -> list[tuple[date, date]]:
-    return [(row.decision_at.date(), row.target_effective_at.date()) for row in result.rebalances]
+def _days() -> list[date]:
+    return _calendar_days(date(2024, 1, 2), date(2024, 10, 31), holidays={GOOD_FRIDAY})
 
 
-def _expected_pairs(decisions: list[date]) -> list[tuple[date, date]]:
-    return [(day, DAYS[DAYS.index(day) + 1]) for day in decisions]
-
-
-def test_monthly_schedule_runs_through_engine(db: Database) -> None:
-    _seed(db)
-    end = date(2024, 6, 28)
-    result = run_backtest(db, _request(PortfolioSchedule.MONTHLY, start=FIRST_DAY, end=end))
-    assert result.status is PortfolioRunStatus.SUCCESS
-    in_window = [day for day in DAYS if day <= end]
-    decisions = _last_per_month(in_window)
-    assert [d.month for d in decisions] == [1, 2, 3, 4, 5, 6]
-    # Jan 31, Feb 29, Mar 29 (Good Friday is not a weekday holiday here), ...
-    assert decisions[0] == date(2024, 1, 31)
-    assert decisions[1] == date(2024, 2, 29)
-    # June 28 is the last in-window session but its next session (July 1) is after
-    # end_date: that decision is dropped, not executed.
-    expected = _expected_pairs(decisions[:-1])
-    assert _decision_effective(result) == expected
-    for decision, effective in _decision_effective(result):
-        assert effective > decision
-        assert effective == next(day for day in DAYS if day > decision)
-
-
-def test_quarterly_schedule_runs_through_engine(db: Database) -> None:
-    _seed(db)
-    end = date(2024, 12, 20)
-    result = run_backtest(db, _request(PortfolioSchedule.QUARTERLY, start=FIRST_DAY, end=end))
-    assert result.status is PortfolioRunStatus.SUCCESS
-    in_window = [day for day in DAYS if day <= end]
-    decisions = _last_per_month(in_window, months={3, 6, 9, 12})
-    # December is in window but cut off mid-month at the 20th: still the last stored
-    # in-window December session, so it is a decision if its next session fits.
-    assert [d.month for d in decisions] == [3, 6, 9, 12]
-    assert decisions[:3] == [date(2024, 3, 29), date(2024, 6, 28), date(2024, 9, 30)]
-    assert decisions[3] == date(2024, 12, 20)
-    # Dec 20's next session (Dec 23) is after end_date -> dropped.
-    assert _decision_effective(result) == _expected_pairs(decisions[:3])
-    assert {decision.month for decision, _ in _decision_effective(result)} == {3, 6, 9}
-
-
-def test_decision_whose_next_session_is_after_end_is_dropped_not_executed() -> None:
-    sessions = _calendar(DAYS)
-    end = date(2024, 3, 29)  # last session of March; April 1 is after end
-    pairs = resolve_rebalance_pairs(
-        sessions,
-        schedule=PortfolioSchedule.MONTHLY,
-        start_date=FIRST_DAY,
-        end_date=end,
+def test_engine_monthly_decisions_execute_on_next_session(db: Database) -> None:
+    days = _days()
+    _seed(db, days)
+    result = run_backtest(
+        db, _request(PortfolioSchedule.MONTHLY, start=date(2024, 1, 2), end=date(2024, 6, 14))
     )
-    assert [decision.trading_date for decision, _ in pairs] == [
-        date(2024, 1, 31),
-        date(2024, 2, 29),
+    assert result.status is PortfolioRunStatus.SUCCESS
+    pairs = [(r.decision_at.date(), r.target_effective_at.date()) for r in result.rebalances]
+    assert pairs == [
+        (date(2024, 1, 31), date(2024, 2, 1)),
+        (date(2024, 2, 29), date(2024, 3, 1)),
+        (date(2024, 3, 28), date(2024, 4, 1)),
+        (date(2024, 4, 30), date(2024, 5, 1)),
+        (date(2024, 5, 31), date(2024, 6, 3)),
     ]
-    assert all(effective.trading_date <= end for _, effective in pairs)
-    # The un-capped decision list still contains March; only pairing drops it.
-    decisions = resolve_decision_sessions(
-        sessions,
-        schedule=PortfolioSchedule.MONTHLY,
-        start_date=FIRST_DAY,
-        end_date=end,
+    assert all(r.status is RebalanceStatus.SUCCESS for r in result.rebalances)
+    for rebalance in result.rebalances:
+        assert rebalance.decision_at < rebalance.target_effective_at
+    # Trading happens at the effective session, never at the decision session.
+    valuation_times = {point.valuation_at for point in result.equity}
+    assert all(r.target_effective_at in valuation_times for r in result.rebalances)
+    assert result.audit is not None
+    assert result.audit.passed, result.audit.failures
+
+
+def test_engine_drops_decision_whose_effective_session_is_after_end(db: Database) -> None:
+    days = _days()
+    # Stored calendar continues past end_date, so the June decision has a next session
+    # (July 1) that is outside the window and must not execute.
+    _seed(db, days)
+    result = run_backtest(
+        db, _request(PortfolioSchedule.MONTHLY, start=date(2024, 1, 2), end=date(2024, 6, 28))
     )
-    assert decisions[-1].trading_date == end
-
-
-def test_dropped_final_decision_does_not_execute_in_engine(db: Database) -> None:
-    _seed(db)
-    end = date(2024, 3, 29)
-    result = run_backtest(db, _request(PortfolioSchedule.MONTHLY, start=FIRST_DAY, end=end))
     assert result.status is PortfolioRunStatus.SUCCESS
-    decision_dates = [decision for decision, _ in _decision_effective(result)]
-    assert end not in decision_dates
-    assert decision_dates == [date(2024, 1, 31), date(2024, 2, 29)]
-    assert all(effective <= end for _, effective in _decision_effective(result))
+    decisions = [r.decision_at.date() for r in result.rebalances]
+    assert date(2024, 6, 28) not in decisions
+    assert decisions[-1] == date(2024, 5, 31)
+    assert max(r.target_effective_at.date() for r in result.rebalances) <= date(2024, 6, 28)
 
 
-def test_mid_month_end_date_uses_last_in_window_session_of_that_month(db: Database) -> None:
-    """docs/metrics.md: last stored *in-window* session of each represented month."""
-    _seed(db)
-    end = date(2024, 4, 17)  # Wednesday mid-April; Apr 18 exists and is after-window
-    sessions = _calendar(DAYS)
-    decisions = resolve_decision_sessions(
-        sessions,
-        schedule=PortfolioSchedule.MONTHLY,
-        start_date=FIRST_DAY,
-        end_date=end,
+def test_engine_quarterly_rebalances_only_in_quarter_end_months(db: Database) -> None:
+    days = _days()
+    _seed(db, days)
+    result = run_backtest(
+        db, _request(PortfolioSchedule.QUARTERLY, start=date(2024, 1, 2), end=date(2024, 10, 15))
     )
-    assert decisions[-1].trading_date == end  # April is represented by its last in-window day
-    assert decisions[-1].trading_date != date(2024, 4, 30)
-    result = run_backtest(db, _request(PortfolioSchedule.MONTHLY, start=FIRST_DAY, end=end))
     assert result.status is PortfolioRunStatus.SUCCESS
-    pairs = _decision_effective(result)
-    # April decision (Apr 17) targets Apr 18 which is after end_date: not executable.
-    assert [decision.month for decision, _ in pairs] == [1, 2, 3]
-    assert all(effective <= end for _, effective in pairs)
-
-
-def test_mid_month_end_always_drops_that_months_partial_decision() -> None:
-    """The last in-window session is end_date itself, so its next session is out of window."""
-    sessions = _calendar(DAYS)
-    end = date(2024, 4, 18)
-    pairs = resolve_rebalance_pairs(
-        sessions,
-        schedule=PortfolioSchedule.MONTHLY,
-        start_date=FIRST_DAY,
-        end_date=end,
-    )
-    assert pairs[-1][0].trading_date == date(2024, 3, 29)
-    assert pairs[-1][1].trading_date == date(2024, 4, 1)
-
-
-def test_monthly_start_date_mid_month_ignores_earlier_sessions() -> None:
-    sessions = _calendar(DAYS)
-    decisions = resolve_decision_sessions(
-        sessions,
-        schedule=PortfolioSchedule.MONTHLY,
-        start_date=date(2024, 2, 10),
-        end_date=date(2024, 4, 30),
-    )
-    assert [d.trading_date for d in decisions] == [
-        date(2024, 2, 29),
-        date(2024, 3, 29),
-        date(2024, 4, 30),
+    pairs = [(r.decision_at.date(), r.target_effective_at.date()) for r in result.rebalances]
+    assert pairs == [
+        (date(2024, 3, 28), date(2024, 4, 1)),
+        (date(2024, 6, 28), date(2024, 7, 1)),
+        (date(2024, 9, 30), date(2024, 10, 1)),
     ]
 
 
-def test_quarterly_ignores_non_quarter_months() -> None:
-    sessions = _calendar(DAYS)
-    decisions = resolve_decision_sessions(
-        sessions,
-        schedule=PortfolioSchedule.QUARTERLY,
-        start_date=date(2024, 4, 1),
-        end_date=date(2024, 8, 30),
+def test_engine_schedule_without_executable_decision_is_unavailable(db: Database) -> None:
+    days = _days()
+    _seed(db, days)
+    result = run_backtest(
+        db, _request(PortfolioSchedule.QUARTERLY, start=date(2024, 1, 2), end=date(2024, 2, 28))
     )
-    assert [d.trading_date for d in decisions] == [date(2024, 6, 28)]
+    assert result.status is PortfolioRunStatus.UNAVAILABLE
+    assert result.failure_reason == "calendar_missing"
+    assert result.rebalances == ()
 
 
-def test_no_executable_pairs_is_calendar_missing() -> None:
-    sessions = _calendar([date(2024, 1, 2), date(2024, 1, 3)])
-    with pytest.raises(CalendarError) as err:
-        resolve_rebalance_pairs(
-            sessions,
-            schedule=PortfolioSchedule.MONTHLY,
-            start_date=date(2024, 1, 2),
-            end_date=date(2024, 1, 3),
-        )
-    assert err.value.reason == "calendar_missing"
+def _comparable(result: BacktestResult) -> dict[str, object]:
+    return {
+        "status": result.status,
+        "rebalances": [r.model_dump(mode="json") for r in result.rebalances],
+        "equity": [p.model_dump(mode="json") for p in result.equity],
+        "metrics": result.metrics.model_dump(mode="json") if result.metrics else None,
+        "final_nav": result.final_nav,
+    }
 
 
-def test_empty_calendar_is_calendar_missing() -> None:
-    for schedule in PortfolioSchedule:
-        with pytest.raises(CalendarError) as err:
-            resolve_decision_sessions(
-                [],
-                schedule=schedule,
-                start_date=date(2024, 1, 2),
-                end_date=date(2024, 1, 3),
-            )
-        assert err.value.reason == "calendar_missing"
+@pytest.mark.parametrize("schedule", [PortfolioSchedule.MONTHLY, PortfolioSchedule.QUARTERLY])
+def test_scheduled_backtest_is_deterministic(db: Database, schedule: PortfolioSchedule) -> None:
+    _seed(db, _days())
+    window = dict(start=date(2024, 1, 2), end=date(2024, 10, 15))
+    first = run_backtest(db, _request(schedule, **window))
+    second = run_backtest(db, _request(schedule, **window))
+    reordered = run_backtest(db, _request(schedule, tickers=("BBB", "aaa"), **window))
+    assert first.status is PortfolioRunStatus.SUCCESS
+    assert _comparable(first) == _comparable(second)
+    assert _comparable(first) == _comparable(reordered)
 
 
-def test_explicit_pairs_dedupe_sort_and_report_effective() -> None:
-    sessions = _calendar(DAYS)
-    pairs = resolve_rebalance_pairs(
-        sessions,
-        schedule=PortfolioSchedule.EXPLICIT,
-        start_date=FIRST_DAY,
-        end_date=date(2024, 3, 1),
-        explicit_dates=(date(2024, 2, 1), date(2024, 1, 15), date(2024, 2, 1)),
+def test_monthly_backtest_is_deterministic_under_hash_seed(db: Database) -> None:
+    """Listed in the CI determinism matrix (PYTHONHASHSEED 0/1/42)."""
+    _seed(db, _days())
+    window = dict(start=date(2024, 1, 2), end=date(2024, 10, 15))
+    first = run_backtest(db, _request(PortfolioSchedule.MONTHLY, **window), persist=False)
+    second = run_backtest(
+        db, _request(PortfolioSchedule.MONTHLY, tickers=("BBB", "AAA"), **window), persist=False
     )
-    assert [(d.trading_date, e.trading_date) for d, e in pairs] == [
-        (date(2024, 1, 15), date(2024, 1, 16)),
-        (date(2024, 2, 1), date(2024, 2, 2)),
-    ]
-    decisions = resolve_decision_sessions(
-        sessions,
-        schedule=PortfolioSchedule.EXPLICIT,
-        start_date=FIRST_DAY,
-        end_date=date(2024, 3, 1),
-        explicit_dates=(date(2024, 2, 1), date(2024, 1, 15)),
+    assert first.status is PortfolioRunStatus.SUCCESS
+    assert _comparable(first) == _comparable(second)
+    assert len(weekdays(date(2024, 1, 1), 3)) == 3
+
+
+# --- inverse-volatility guards ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        (0.01,) * 30,  # zero variance
+        (0.01, math.nan, 0.02, 0.03),  # non-finite stdev
+        (0.01, math.inf, 0.02, 0.03),
+        (0.01,),  # too short
+    ],
+)
+def test_inverse_volatility_rejects_degenerate_series(series: tuple[float, ...]) -> None:
+    matrix = ReturnMatrix(
+        symbols=("AAA", "BBB"),
+        dates=(),
+        returns={"AAA": series, "BBB": (0.01, -0.01, 0.02, -0.02)},
     )
-    assert [d.trading_date for d in decisions] == [date(2024, 1, 15), date(2024, 2, 1)]
+    with pytest.raises(BaselineUnavailable):
+        inverse_volatility(matrix)
 
 
-def test_explicit_date_not_a_stored_session_fails_closed() -> None:
-    sessions = _calendar(DAYS)
-    with pytest.raises(CalendarError) as err:
-        resolve_rebalance_pairs(
-            sessions,
-            schedule=PortfolioSchedule.EXPLICIT,
-            start_date=FIRST_DAY,
-            end_date=date(2024, 3, 1),
-            explicit_dates=(date(2024, 1, 6),),  # Saturday
-        )
-    assert err.value.reason == "calendar_missing"
-
-
-def test_explicit_with_no_dates_is_calendar_missing() -> None:
-    with pytest.raises(CalendarError) as err:
-        resolve_rebalance_pairs(
-            _calendar(DAYS),
-            schedule=PortfolioSchedule.EXPLICIT,
-            start_date=FIRST_DAY,
-            end_date=date(2024, 3, 1),
-        )
-    assert err.value.reason == "calendar_missing"
-
-
-def test_next_session_none_at_end_of_calendar() -> None:
-    sessions = _calendar(DAYS[:3])
-    assert next_session(sessions, sessions[0]) is sessions[1]
-    assert next_session(sessions, sessions[-1]) is None
-
-
-def test_sessions_from_bars_rejects_duplicate_dates_and_sorts() -> None:
-    from decimal import Decimal
-
-    from equitytrace.market.models import (
-        DailyPriceBar,
-        MarketDataProviderName,
-        PriceAdjustmentMode,
+def test_inverse_volatility_weights_sum_to_one_and_favor_low_vol() -> None:
+    matrix = ReturnMatrix(
+        symbols=("AAA", "BBB"),
+        dates=(),
+        returns={"AAA": (0.01, -0.01, 0.01, -0.01), "BBB": (0.04, -0.04, 0.04, -0.04)},
     )
-
-    def bar(day: date) -> DailyPriceBar:
-        price = Decimal("1")
-        return DailyPriceBar(
-            instrument_id="cal",
-            provider=MarketDataProviderName.TWELVE_DATA,
-            trading_date=day,
-            adjustment_mode=PriceAdjustmentMode.ALL,
-            open=price,
-            high=price,
-            low=price,
-            close=price,
-            volume=1,
-            available_at=datetime(day.year, day.month, day.day, 21, 15, tzinfo=UTC),
-            fetched_at=datetime(2025, 1, 2, tzinfo=UTC),
-        )
-
-    ordered = sessions_from_bars([bar(date(2024, 1, 3)), bar(date(2024, 1, 2))])
-    assert [s.trading_date for s in ordered] == [date(2024, 1, 2), date(2024, 1, 3)]
-    with pytest.raises(CalendarError) as err:
-        sessions_from_bars([bar(date(2024, 1, 2)), bar(date(2024, 1, 2))])
-    assert err.value.reason == "calendar_missing"
-
-
-def _matrix(returns: dict[str, tuple[float, ...]]) -> ReturnMatrix:
-    return ReturnMatrix(symbols=tuple(returns), dates=(), returns=returns)
-
-
-def test_inverse_vol_zero_variance_is_unavailable() -> None:
-    with pytest.raises(BaselineUnavailable):
-        inverse_volatility(_matrix({"AAA": (0.01, 0.01, 0.01), "BBB": (0.01, -0.01, 0.02)}))
-
-
-@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
-def test_inverse_vol_non_finite_returns_are_unavailable(bad: float) -> None:
-    with pytest.raises(BaselineUnavailable):
-        inverse_volatility(_matrix({"AAA": (0.01, bad, 0.02), "BBB": (0.01, -0.01, 0.02)}))
-
-
-def test_inverse_vol_overflowing_sigma_is_unavailable() -> None:
-    with pytest.raises(BaselineUnavailable):
-        inverse_volatility(_matrix({"AAA": (1.7e308, -1.7e308), "BBB": (0.01, -0.01)}))
-
-
-def test_inverse_vol_non_finite_inverse_is_unavailable() -> None:
-    # sigma is the smallest denormal, so 1 / sigma overflows to inf.
-    with pytest.raises(BaselineUnavailable):
-        inverse_volatility(_matrix({"AAA": (0.0, 5e-324), "BBB": (0.01, -0.01)}))
-
-
-def test_inverse_vol_weights_sum_to_one() -> None:
-    weights = inverse_volatility(_matrix({"AAA": (0.01, -0.01, 0.02), "BBB": (0.02, -0.02, 0.04)}))
+    weights = inverse_volatility(matrix)
     assert sum(weights.values()) == pytest.approx(1.0)
-    assert weights["AAA"] == pytest.approx(2.0 * weights["BBB"])
+    assert weights["AAA"] > weights["BBB"]

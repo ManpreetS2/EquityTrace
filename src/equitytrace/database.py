@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import logging
+import signal
+import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from types import FrameType
 
 import duckdb
 
@@ -13,7 +16,32 @@ import duckdb
 # TIMESTAMPTZ columns into Python, even though application code uses zoneinfo.
 logger = logging.getLogger(__name__)
 
-SCHEMA_SQL = """
+# One SEC filing can name several issuers (for example an ownership report filed under both the
+# holder and the company), so the accession number alone does not identify a row.
+_FILINGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS filings (
+    accession_number VARCHAR NOT NULL,
+    cik VARCHAR NOT NULL,
+    form VARCHAR NOT NULL,
+    filing_date DATE NOT NULL,
+    report_date DATE,
+    acceptance_datetime TIMESTAMPTZ,
+    available_at TIMESTAMPTZ NOT NULL,
+    primary_document VARCHAR,
+    file_number VARCHAR,
+    film_number VARCHAR,
+    is_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
+    is_inline_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
+    source_url VARCHAR,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (cik, accession_number),
+    FOREIGN KEY (cik) REFERENCES issuers(cik)
+);
+"""
+
+SCHEMA_SQL = (
+    """
 CREATE TABLE IF NOT EXISTS issuers (
     cik VARCHAR PRIMARY KEY,
     legal_name VARCHAR NOT NULL,
@@ -38,25 +66,9 @@ CREATE TABLE IF NOT EXISTS securities (
     FOREIGN KEY (cik) REFERENCES issuers(cik)
 );
 
-CREATE TABLE IF NOT EXISTS filings (
-    accession_number VARCHAR PRIMARY KEY,
-    cik VARCHAR NOT NULL,
-    form VARCHAR NOT NULL,
-    filing_date DATE NOT NULL,
-    report_date DATE,
-    acceptance_datetime TIMESTAMPTZ,
-    available_at TIMESTAMPTZ NOT NULL,
-    primary_document VARCHAR,
-    file_number VARCHAR,
-    film_number VARCHAR,
-    is_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
-    is_inline_xbrl BOOLEAN NOT NULL DEFAULT FALSE,
-    source_url VARCHAR,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (cik) REFERENCES issuers(cik)
-);
-
+"""
+    + _FILINGS_TABLE_SQL
+    + """
 CREATE TABLE IF NOT EXISTS financial_facts (
     fact_id VARCHAR PRIMARY KEY,
     cik VARCHAR NOT NULL,
@@ -99,6 +111,7 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
 
 CREATE INDEX IF NOT EXISTS idx_securities_cik ON securities(cik);
 CREATE INDEX IF NOT EXISTS idx_securities_ticker ON securities(ticker);
+CREATE INDEX IF NOT EXISTS idx_filings_accession ON filings(accession_number);
 CREATE INDEX IF NOT EXISTS idx_filings_cik ON filings(cik);
 CREATE INDEX IF NOT EXISTS idx_filings_form ON filings(form);
 CREATE INDEX IF NOT EXISTS idx_filings_available_at ON filings(available_at);
@@ -241,6 +254,52 @@ CREATE INDEX IF NOT EXISTS idx_daily_bars_date ON daily_price_bars(trading_date)
 CREATE INDEX IF NOT EXISTS idx_daily_bars_available_at ON daily_price_bars(available_at);
 CREATE INDEX IF NOT EXISTS idx_market_data_runs_instrument ON market_data_runs(instrument_id);
 
+-- v1.0.0-a additive tables: verified stock-split events + coverage (issue #22).
+-- Empty event lists do not imply no splits; only a verified coverage row certifies
+-- the absence of events inside its [coverage_start, coverage_end] interval.
+CREATE TABLE IF NOT EXISTS stock_split_events (
+    event_id VARCHAR PRIMARY KEY,
+    instrument_id VARCHAR NOT NULL,
+    provider VARCHAR NOT NULL,
+    provider_symbol VARCHAR NOT NULL,
+    effective_date DATE NOT NULL,
+    from_factor VARCHAR NOT NULL,
+    to_factor VARCHAR NOT NULL,
+    share_multiplier VARCHAR NOT NULL,
+    source_ratio VARCHAR,
+    description VARCHAR,
+    available_at TIMESTAMPTZ NOT NULL,
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    source_metadata_json VARCHAR,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL
+    -- No FK: see market_symbol_mappings note (DuckDB parent UPDATE limitation).
+);
+
+CREATE TABLE IF NOT EXISTS stock_split_coverage (
+    coverage_id VARCHAR PRIMARY KEY,
+    instrument_id VARCHAR NOT NULL,
+    provider VARCHAR NOT NULL,
+    provider_symbol VARCHAR NOT NULL,
+    coverage_start DATE NOT NULL,
+    coverage_end DATE NOT NULL,
+    status VARCHAR NOT NULL,
+    completeness_basis VARCHAR NOT NULL,
+    limitations_json VARCHAR,
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    source_metadata_json VARCHAR,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL
+    -- No FK: see market_symbol_mappings note (DuckDB parent UPDATE limitation).
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_split_events_instrument
+    ON stock_split_events(instrument_id, effective_date);
+CREATE INDEX IF NOT EXISTS idx_stock_split_events_available
+    ON stock_split_events(available_at);
+CREATE INDEX IF NOT EXISTS idx_stock_split_coverage_instrument
+    ON stock_split_coverage(instrument_id, coverage_start, coverage_end);
+
 -- v0.3c additive tables (idempotent; safe for existing v0.3.1 databases)
 CREATE TABLE IF NOT EXISTS portfolio_runs (
     run_id VARCHAR PRIMARY KEY,
@@ -314,6 +373,51 @@ CREATE INDEX IF NOT EXISTS idx_portfolio_rebalances_run ON portfolio_rebalances(
 CREATE INDEX IF NOT EXISTS idx_portfolio_transitions_run ON portfolio_weight_transitions(run_id);
 CREATE INDEX IF NOT EXISTS idx_portfolio_equity_run ON portfolio_equity(run_id);
 """
+)
+
+
+# One writable open at a time, so no thread sees a database before it has been made safe.
+_OPEN_LOCK = threading.Lock()
+
+
+def _secure_replayed_log(conn: duckdb.DuckDBPyConnection) -> None:
+    """CHECKPOINT a newly loaded database before anything else can lose replayed index entries.
+
+    DuckDB 1.5 replays a left-over ``.wal`` when it loads a database, and the next checkpoint
+    (the one on close included) drops the replayed index entries unless the indexes were read
+    first; a CHECKPOINT issued first keeps them.
+    """
+    try:
+        # connect() turns this setting off for the whole loaded database, so the default means
+        # that no earlier connect() has secured it. Later connections must not CHECKPOINT:
+        # another one may have a write transaction open.
+        row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+        if row is not None and row[0]:
+            conn.execute("CHECKPOINT")
+    except BaseException:
+        # Closing would checkpoint again and lose the entries: leave the log for the next open.
+        # After a fatal error DuckDB refuses the PRAGMA, and also writes nothing on close.
+        with suppress(duckdb.Error):
+            conn.execute("PRAGMA disable_checkpoint_on_shutdown")
+        conn.close()
+        raise
+
+
+@contextmanager
+def _deferred_sigint() -> Iterator[None]:
+    """Hold Ctrl-C back until the open has been made safe (only the main thread receives it)."""
+    handler = signal.getsignal(signal.SIGINT)
+    if threading.current_thread() is not threading.main_thread() or not callable(handler):
+        yield
+        return
+    pending: list[tuple[int, FrameType | None]] = []
+    signal.signal(signal.SIGINT, lambda *args: pending.append(args))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, handler)
+        if pending:
+            handler(*pending[0])
 
 
 class Database:
@@ -324,11 +428,14 @@ class Database:
 
     def connect(self, *, read_only: bool = False) -> duckdb.DuckDBPyConnection:
         """Open a new DuckDB connection. Caller owns and must close it."""
-        if not read_only:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = duckdb.connect(str(self.path), read_only=read_only)
-        # Reduce DuckDB peak memory during large Company Facts upserts.
-        if not read_only:
+        if read_only:
+            # Read-only replays the log in memory and never writes the database.
+            return duckdb.connect(str(self.path), read_only=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _OPEN_LOCK, _deferred_sigint():
+            conn = duckdb.connect(str(self.path))
+            _secure_replayed_log(conn)
+            # Reduce DuckDB peak memory during large Company Facts upserts.
             conn.execute("SET preserve_insertion_order=false")
             conn.execute("SET threads=2")
         return conn
@@ -350,6 +457,7 @@ class Database:
             _ensure_market_child_tables_without_fk(conn)
             _ensure_market_instrument_metadata_confirmed(conn)
             _ensure_factor_values_market_input(conn)
+            _ensure_filings_issuer_key(conn)
             conn.execute(
                 """
                 INSERT INTO schema_migrations (version, notes)
@@ -425,7 +533,80 @@ class Database:
                     "Native portfolio backtest runs, rebalances, transitions, equity",
                 ],
             )
+            conn.execute(
+                """
+                INSERT INTO schema_migrations (version, notes)
+                VALUES (?, ?)
+                ON CONFLICT (version) DO NOTHING
+                """,
+                [
+                    "1.0.0-a",
+                    "Verified stock-split events and coverage for split-safe market cap",
+                ],
+            )
+            conn.execute(
+                """
+                INSERT INTO schema_migrations (version, notes)
+                VALUES (?, ?)
+                ON CONFLICT (version) DO NOTHING
+                """,
+                [
+                    "1.0.0-b",
+                    "Key filings by issuer and accession number so shared filings are kept",
+                ],
+            )
         logger.info("Initialized DuckDB schema at %s", self.path)
+
+
+_FILINGS_COLUMNS = (
+    "accession_number, cik, form, filing_date, report_date, acceptance_datetime, available_at, "
+    "primary_document, file_number, film_number, is_xbrl, is_inline_xbrl, source_url, "
+    "created_at, updated_at"
+)
+_FILINGS_INDEXES = {
+    "idx_filings_accession": "accession_number",
+    "idx_filings_cik": "cik",
+    "idx_filings_form": "form",
+    "idx_filings_available_at": "available_at",
+}
+
+
+def _ensure_filings_issuer_key(conn: duckdb.DuckDBPyConnection) -> None:
+    """Rebuild filings tables keyed by accession number alone; all rows are kept.
+
+    The rebuild is one transaction: any failure leaves the original table in place.
+    """
+    row = conn.execute(
+        """
+        SELECT constraint_column_names FROM duckdb_constraints()
+        WHERE database_name = current_database() AND schema_name = 'main'
+          AND table_name = 'filings' AND constraint_type = 'PRIMARY KEY'
+        """
+    ).fetchone()
+    if row is not None and list(row[0]) == ["cik", "accession_number"]:
+        return
+    # DuckDB 1.5 cannot replay this DROP TABLE from its write-ahead log, so a crash after COMMIT
+    # would leave a file that no longer opens. A zero threshold makes COMMIT write the database
+    # file itself instead of leaving the change in the log. That only works while no other
+    # connection in this process has an open transaction, so upgrade before opening any.
+    conn.execute("SET checkpoint_threshold = '0KB'")
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        conn.execute(f"CREATE TEMP TABLE filings_rekey AS SELECT {_FILINGS_COLUMNS} FROM filings")
+        conn.execute("DROP TABLE filings")
+        conn.execute(_FILINGS_TABLE_SQL)
+        conn.execute(
+            f"INSERT INTO filings ({_FILINGS_COLUMNS}) SELECT {_FILINGS_COLUMNS} FROM filings_rekey"
+        )
+        for index, column in _FILINGS_INDEXES.items():
+            conn.execute(f"CREATE INDEX {index} ON filings({column})")
+        conn.execute("DROP TABLE filings_rekey")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("RESET checkpoint_threshold")
 
 
 def _ensure_factor_values_market_input(conn: duckdb.DuckDBPyConnection) -> None:

@@ -1,5 +1,12 @@
 # Roadmap
 
+The approved planning entry point is [PROJECT.md](../PROJECT.md). See [readiness](releases/v1.0-readiness.md) for what was and was not checked.
+
+Status (2026-12-25): v1.0.0 is feature complete. What was and was not tested is in
+[readiness](releases/v1.0-readiness.md).
+Whether v1.0.0 is published yet is shown on
+[GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases).
+
 ### v0.1
 
 * SEC ingestion
@@ -62,13 +69,16 @@ narrow skfolio minimum-variance adapter.
 Not in v0.3c: HRP, Black-Litterman, CVaR, risk budgeting, max-turnover
 optimization, or skfolio transaction-cost modeling (EquityTrace costs stay native).
 
-### v1.0 (in progress on 1.0.0.dev0; not released)
+### v1.0 / v1.0.0
 
-Latest published release remains **v0.3.2**.
-
-* Milestone 1: typed ResearchStrategy JSON + `research validate|run|show` (**merged**)
+* Milestone 1: typed ResearchStrategy JSON + `research validate|run|show` (completed)
 * Milestone 2: standalone HTML research report + deterministic JSON export
-  (`research report|export`) — **in development**
-* Milestone 3: final productization / v1.0.0 release (**not started**)
-* Equity / drawdown charts and filing evidence in offline HTML reports (Milestone 2)
-* No web framework; reports open from a local HTML file
+  (`research report|export`) (completed)
+* Milestone 3: productization, offline synthetic demo, docs, version `1.0.0` (completed)
+* Interface freeze: CLI, typed strategy JSON, persisted results and offline HTML/JSON remain authoritative. The existing optional local Streamlit synthetic demo uses the same services; no hosted product or new UI scope is implied.
+* Release notes: `docs/releases/v1.0.0.md`
+
+### After v1.0
+
+Bug fixes that are drafted but not in v1.0.0 are listed as known issues in the
+[release notes](releases/v1.0.0.md).

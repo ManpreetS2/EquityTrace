@@ -9,9 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from equitytrace.portfolio.models import BacktestResult
+from equitytrace.reporting.html import HYPOTHETICAL_NOTICE
 from equitytrace.strategy.models import fingerprint_request
-
-PERFORMANCE_DISCLAIMER = "Hypothetical, backtested results, not actual trading performance."
 
 
 class ReportingError(ValueError):
@@ -38,8 +37,8 @@ def render_request_export(result: BacktestResult) -> str:
     payload: dict[str, Any] = {
         "export_metadata": {
             "economic_fingerprint": fingerprint,
-            "performance_disclaimer": PERFORMANCE_DISCLAIMER,
             "run_id": result.run_id,
+            "notice": HYPOTHETICAL_NOTICE,
         },
         "request": result.request.model_dump(mode="json"),
     }
@@ -52,8 +51,8 @@ def render_result_export(result: BacktestResult) -> str:
     payload: dict[str, Any] = {
         "export_metadata": {
             "economic_fingerprint": fingerprint,
-            "performance_disclaimer": PERFORMANCE_DISCLAIMER,
             "run_id": result.run_id,
+            "notice": HYPOTHETICAL_NOTICE,
         },
         "result": result.model_dump(mode="json"),
     }

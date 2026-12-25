@@ -7,16 +7,18 @@ Any PR that materially changes module locations, responsibilities, persistence
 tables, runtime data flows, critical invariants, or test ownership must update
 this map in the same PR.
 
+The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). This map describes the v1.0.0 tree. Check [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases) for what is published.
+
 ## Snapshot status
 
 | Field | Value |
 | --- | --- |
-| Package | `equitytrace` `1.0.0.dev0` |
-| Latest published release | `v0.3.2` (v0.3c complete) |
+| Package | `equitytrace` `1.0.0` |
+| Previous release | `v0.3.2` |
 | v0.3a | complete (v0.3.0) |
 | v0.3b | complete (v0.3.1) |
 | v0.3c | complete (v0.3.2) |
-| Next milestone | v1.0 (Milestone 1 merged; Milestone 2 reports in progress; Milestone 3 not started) |
+| v1.0 | Milestones 1–3 complete; tests and gates in `docs/releases/v1.0-readiness.md` |
 | Default branch | `main` |
 | Storage | DuckDB (idempotent `CREATE IF NOT EXISTS` + additive repair helpers) |
 | Package layout | `src/equitytrace/` |
@@ -63,20 +65,45 @@ EquityTrace/
 │   ├── market/               # prices, shares, market cap, window analytics
 │   ├── portfolio/            # native research backtest + skfolio_adapter
 │   ├── strategy/             # ResearchStrategy JSON + economic fingerprints
-│   └── reporting/            # standalone HTML reports + deterministic JSON exports
+│   ├── reporting/            # standalone HTML reports + deterministic JSON exports
+│   ├── demo/                 # synthetic dataset, safe preparation, UI-free service (demo only)
+│   └── ui/                   # optional Streamlit presentation layer (extra: demo)
+├── examples/demo/            # demo README, smoke strategy, strategies/ presets as JSON
+├── scripts/demo_research.py  # offline synthetic four-session smoke demo
+├── scripts/launch_demo.py    # prepares/launches the local Streamlit demo
 ├── tests/                    # offline pytest suite (fixtures + mocks)
 ├── tests/fixtures/sec/       # canned EDGAR JSON
 ├── docs/                     # architecture, data model, roadmap, this map
+├── docs/releases/            # release notes, readiness and completion spec
 ├── scripts/bootstrap.sh
 ├── .github/workflows/ci.yml
 ├── pyproject.toml
 └── .env.example
 ```
 
-There is no frontend and no second market provider. skfolio is used only inside
-`portfolio/skfolio_adapter.py` for minimum-variance target weights.
+There is no production frontend and no second market provider. The only UI is
+the optional, local-only Streamlit demo (`src/equitytrace/ui/`, extra `demo`),
+which runs on a fictional synthetic dataset and contains no research logic. skfolio is used only inside
+`portfolio/skfolio_adapter.py` for minimum-variance target weights. The offline
+demo is source-checkout oriented (`scripts/demo_research.py`).
 
 ## Runtime architecture
+
+### Interactive synthetic demo (optional)
+
+`data.py` builds a deterministic fictional dataset (fixed-seed integer PRNG,
+content digest pinned by tests). `prepare.py` creates a dedicated DuckDB under a
+gitignored directory (default `data/demo/`), verifies it against the in-memory
+dataset, and renames it into place; it refuses any database lacking its marker
+manifest. `service.py` opens short-lived sessions, serialises access with one
+in-process lock, reuses `FinancialsService`, `FactorEngine`, `BacktestEngine`,
+`PortfolioRepository` and the reporting module, and is the only layer that writes
+(`prepare`, `run_strategy`). `views.py` shapes persisted results for display
+without recomputing metrics. The Streamlit screens (`ui/screens/`) only render
+and never import DuckDB. A rerun, navigation or download never prepares data or
+executes a backtest. The demo never reads `EQUITYTRACE_DATABASE_PATH`.
+
+Launch: `uv run --extra demo python scripts/launch_demo.py`.
 
 ```text
 ticker
@@ -108,6 +135,33 @@ portfolio backtest
   -> repositories.portfolio persist
   -> CLI `equitytrace portfolio backtest`
 ```
+
+### SEC ingestion qualification and recovery
+
+`IngestionRepository` owns atomic issuer replacement and successful run publication.
+`sec/validation.py` rejects invalid complete inputs before persistence; malformed supplied
+start dates must not become instant facts. `transactions.py` joins caller-owned snapshots
+for financial/factor/market/backtest reads; portfolio persistence follows the read scope.
+Reconciliation compares selective and streamed unfiltered views in one owned transaction.
+
+Offline qualification ownership:
+
+* `scripts/qualify_sec_recovery.py` + `sec_recovery_checks.py`: complete old/new
+  oracles, index-first actual plans, PIT/cross-issuer checks, phase markers and retries.
+  Default is a read-only plan; `--self-check` is normal-only. Termination mode requires
+  separate explicit authorization and was NEVER run.
+* `scripts/qualify_sec_envelope.py`: finite baseline/large-text/diverse profiles,
+  at most 25,000 live facts, incremental memory evidence and cooperative exception stops.
+* `tests/test_sec_recovery_harness.py`, `test_sec_envelope.py`, `test_sec_admission.py`:
+  non-destructive harness, fixture and pre-publication period validation regressions.
+* `tests/test_atomic_ingestion.py`, `test_reconciliation.py`, `test_set_based_facts.py`:
+  publication, contradictory views, exact storage and rollback guarantees.
+
+* `scripts/qualify_sec_capacity.py` with the `capacity_*.py` modules: the nine-case E4 capacity
+  test. Status of it and of the crash test: `releases/v1.0-readiness.md`.
+
+Before later repairs, large-text input exceeded the provisional 1-GiB process target; existing admission limits
+are not a memory guarantee. See `audits/v1-finishing-sprint.md`. No history is truncated.
 
 ### SEC ingestion
 
@@ -233,15 +287,17 @@ Additive repairs (existing DBs):
 * `_ensure_market_child_tables_without_fk` (DuckDB parent-UPDATE limitation)
 * `_ensure_market_instrument_metadata_confirmed`
 * `_ensure_factor_values_market_input`
+* `_ensure_filings_issuer_key` (one accession number can belong to several issuers)
 
 Migration labels in `schema_migrations`: `0.2.0`, `0.3.0-a`, legacy `0.3.0a`,
-`0.3.0-a1`, `0.3.0-a2`, `0.3.0-b`, `0.3.0-c`.
+`0.3.0-a1`, `0.3.0-a2`, `0.3.0-b`, `0.3.0-c`, `1.0.0-a`,
+`1.0.0-b`.
 
 | Table | Written by | Notes |
 | --- | --- | --- |
 | `issuers` | `repositories/issuers.py` | CIK PK |
 | `securities` | `repositories/securities.py` | `(ticker, cik)`; issuer ≠ security |
-| `filings` | `repositories/filings.py` | `available_at` required |
+| `filings` | `repositories/filings.py` | `(cik, accession_number)` PK; `available_at` required |
 | `financial_facts` | `repositories/facts.py` | deterministic `fact_id`; per-CIK DELETE+INSERT on ingest |
 | `ingestion_runs` | `repositories/ingestion.py` | ingest audit |
 | `schema_migrations` | `database.py` | logical versions |
@@ -332,6 +388,10 @@ These must never be violated:
 | Research strategies | `tests/test_strategy.py` |
 | Research CLI | `tests/test_research_cli.py` |
 | Research reports / exports | `tests/test_research_reporting.py` |
+| Offline synthetic smoke demo | `tests/test_demo_research.py` |
+| Interactive demo dataset | `tests/test_demo_data.py`, `tests/test_demo_prepare.py` |
+| Interactive demo service / CLI parity | `tests/test_demo_service.py`, `tests/test_demo_integration.py` |
+| Interactive demo UI (Streamlit AppTest) | `tests/test_demo_ui.py` |
 | v0.3c migration | `tests/test_migration_v03c.py` |
 | Portfolio leakage / restatements | `tests/test_portfolio_leakage.py` |
 | Fixtures | `tests/fixtures/sec/`, `tests/helpers/` |
@@ -374,10 +434,7 @@ v0.3a correctness still concentrates here:
 
 See `docs/roadmap.md`. v0.3a is complete in v0.3.0. v0.3b is complete in
 v0.3.1. v0.3c (native portfolio/backtest + minimum-variance adapter) is complete
-in v0.3.2, the latest published release. Active development is `1.0.0.dev0`.
-v1.0 Milestone 1 (typed research strategies + research CLI) is merged.
-Milestone 2 (standalone HTML reports + JSON exports) is in progress.
-Milestone 3 and the v1.0 release are not started.
+in v0.3.2. v1.0 Milestones 1–3 are complete in package version `1.0.0`.
 
 ### v0.3a
 
@@ -423,15 +480,16 @@ Do not add a generic optimizer framework or import skfolio outside the adapter.
 
 ### v1.0
 
-Research presentation layer on `1.0.0.dev0` (not released):
+Research presentation layer on package `1.0.0`:
 
-* Milestone 1 (**merged**): `strategy/` + `cli_research.py`
+* Milestone 1 (**completed**): `strategy/` + `cli_research.py`
   (`validate` / `run` / `show`). Economic identity is a SHA-256 of the canonical
   BacktestRequest. Strategy name is not stored on `portfolio_runs`.
-* Milestone 2 (**in progress**): `reporting/` + `research report|export`.
+* Milestone 2 (**completed**): `reporting/` + `research report|export`.
   Reads `PortfolioRepository.get_run` only. No engine rerun, no schema change,
   no web framework. HTML embeds inline SVG; JSON exports are deterministic.
-* Milestone 3 (**not started**): final productization / v1.0.0 release.
+* Milestone 3 (**completed**): version `1.0.0`, README/docs polish,
+  offline synthetic demo, release notes.
 
 ### post-v1 / separate quant platform
 
@@ -508,6 +566,21 @@ PYTHONHASHSEED=0 uv run pytest
 PYTHONHASHSEED=1 uv run pytest
 PYTHONHASHSEED=42 uv run pytest
 ```
+
+## v1.0 verification additions
+
+`tests/test_demo_independent_oracle.py` independently recomputes the three successful demo
+presets from the synthetic specification. `test_demo_adversarial.py` covers exact availability
+boundaries, invalid exports and damaged stored state; `test_demo_views.py` checks chart and
+presentation helpers. `test_unicode_output.py` covers redirected legacy encodings and package
+smoke decoding. `test_migration_v100.py` checks additive legacy-shaped database upgrades;
+`test_release_smoke.py` exercises the complete offline prepare/research/reload/export path.
+
+Demo preparation commits each issuer and price series inside an unpublished scratch database
+to bound transaction memory, verifies the full content digest, then replaces the demo file.
+UI data-entry state survives navigation; rebuild clears run-bound selections. Damaged saved
+run JSON returns unavailable. Release evidence and the tests that were not completed are recorded
+in [v1.0-readiness.md](releases/v1.0-readiness.md).
 
 ## Map maintenance checklist
 

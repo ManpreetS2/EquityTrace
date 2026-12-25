@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 EASTERN = ZoneInfo("America/New_York")
 
+_DEDUP_COLUMNS = ("fact_id", "available_at", "concept", "end_date")
+
 
 def parse_acceptance_datetime(value: str | None) -> datetime | None:
     """
@@ -352,41 +354,29 @@ def normalize_company_facts(
     if not rows:
         return []
 
+    # Deduplicate and order on the key columns only. Giving Polars the whole rows
+    # copies each concept's label and description once per observation, and reading
+    # them back creates that many separate Python strings.
     # Explicit schema is required: live SEC payloads mix nulls and values in ways
     # that break Polars' default short-window schema inference.
-    frame = pl.DataFrame(
-        rows,
-        schema={
-            "cik": pl.String,
-            "taxonomy": pl.String,
-            "concept": pl.String,
-            "label": pl.String,
-            "description": pl.String,
-            "unit": pl.String,
-            "value": pl.Float64,
-            "start_date": pl.String,
-            "end_date": pl.String,
-            "filing_date": pl.String,
-            "acceptance_datetime": pl.String,
-            "available_at": pl.String,
-            "accession_number": pl.String,
-            "form": pl.String,
-            "fiscal_year": pl.Int64,
-            "fiscal_period": pl.String,
-            "frame": pl.String,
-            "source_url": pl.String,
-            "fact_id": pl.String,
+    keys = pl.DataFrame(
+        {
+            "row": range(len(rows)),
+            **{name: [row[name] for row in rows] for name in _DEDUP_COLUMNS},
         },
+        schema={"row": pl.Int64, **{name: pl.String for name in _DEDUP_COLUMNS}},
     )
     # Deduplicate by deterministic natural key, keeping the earliest available_at.
-    frame = (
-        frame.sort("available_at")
+    order = (
+        keys.sort("available_at")
         .unique(subset=["fact_id"], keep="first")
         .sort(["concept", "end_date", "available_at"], descending=[False, True, True])
+        .get_column("row")
     )
 
     facts: list[FinancialFact] = []
-    for record in frame.to_dicts():
+    for index in order:
+        record = rows[index]
         facts.append(
             FinancialFact(
                 cik=record["cik"],
