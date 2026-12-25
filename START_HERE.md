@@ -175,6 +175,9 @@ uv run equitytrace research report RUN_ID --output reports/research.html
 uv run equitytrace research export RUN_ID --output exports/RUN_ID
 ```
 
+**Warning:** never give `research report` your database file as `--output`. With
+`--force`, the report replaces the database and all its data is lost.
+
 Report/export exit `0` means the artifact was written; research status may still
 be UNAVAILABLE/FAILED. Diagnostic reports must not invent success metrics.
 Strategy name is not persisted; the report shows the economic fingerprint and
