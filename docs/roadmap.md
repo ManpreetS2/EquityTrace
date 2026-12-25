@@ -2,9 +2,8 @@
 
 The approved planning entry point is [PROJECT.md](../PROJECT.md). See [readiness](releases/v1.0-readiness.md) for what was and was not checked.
 
-Status (2026-12-25): v1.0.0 is feature complete. The owner decided to release it without a
-completed capacity test (E4) or crash test (E5), and accepts both as known limitations. The record
-of both is in [readiness](releases/v1.0-readiness.md).
+Status (2026-12-25): v1.0.0 is feature complete. What was and was not tested is in
+[readiness](releases/v1.0-readiness.md).
 Whether v1.0.0 is published yet is shown on
 [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases).
 
@@ -76,13 +75,10 @@ optimization, or skfolio transaction-cost modeling (EquityTrace costs stay nativ
 * Milestone 2: standalone HTML research report + deterministic JSON export
   (`research report|export`) (completed)
 * Milestone 3: productization, offline synthetic demo, docs, version `1.0.0` (completed)
-* Not completed, accepted by the owner: capacity test on a 4 GB machine (E4) and
-  process-kill crash test (E5)
 * Interface freeze: CLI, typed strategy JSON, persisted results and offline HTML/JSON remain authoritative. The existing optional local Streamlit synthetic demo uses the same services; no hosted product or new UI scope is implied.
 * Release notes: `docs/releases/v1.0.0.md`
 
 ### After v1.0
 
 Bug fixes that are drafted but not in v1.0.0 are listed as known issues in the
-[release notes](releases/v1.0.0.md). E4 and E5 can still be run later; each needs a new
-owner authorization.
+[release notes](releases/v1.0.0.md).

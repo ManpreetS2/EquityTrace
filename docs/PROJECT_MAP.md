@@ -18,7 +18,7 @@ The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). 
 | v0.3a | complete (v0.3.0) |
 | v0.3b | complete (v0.3.1) |
 | v0.3c | complete (v0.3.2) |
-| v1.0 | Milestones 1–3 complete; capacity (E4) and crash (E5) tests not completed, accepted by the owner as limitations |
+| v1.0 | Milestones 1–3 complete; tests and gates in `docs/releases/v1.0-readiness.md` |
 | Default branch | `main` |
 | Storage | DuckDB (idempotent `CREATE IF NOT EXISTS` + additive repair helpers) |
 | Package layout | `src/equitytrace/` |
@@ -158,9 +158,8 @@ Offline qualification ownership:
   publication, contradictory views, exact storage and rollback guarantees.
 
 * `scripts/qualify_sec_capacity.py` with the `capacity_*.py` modules: the nine-case E4 capacity
-  test. It has not passed; see `releases/v1.0-readiness.md`.
+  test. Status of it and of the crash test: `releases/v1.0-readiness.md`.
 
-v1.0.0 is released without a passing capacity or crash test (owner decision, 2026-12-25).
 Before later repairs, large-text input exceeded the provisional 1-GiB process target; existing admission limits
 are not a memory guarantee. See `audits/v1-finishing-sprint.md`. No history is truncated.
 

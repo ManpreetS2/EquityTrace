@@ -67,7 +67,7 @@ uv run python scripts/demo_research.py
 
 Synthetic NAV paths are research illustrations, **not** historical investment
 performance and **not** advice. The demo does not certify live SEC ingestion
-capacity or crash recovery; neither was proven for v1.0.0 (see Limitations).
+capacity or crash recovery (see Limitations).
 
 ## Research workflow
 

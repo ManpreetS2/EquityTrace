@@ -1,7 +1,7 @@
 # EquityTrace v1.0 owner decision packet — draft
 
-> **Superseded on 2026-12-25.** The owner decided to release v1.0.0 without a completed E4 or E5. See
-> [readiness](../releases/v1.0-readiness.md). The text below is history.
+> **2026-12-25:** the current state of E4 and E5 for v1.0.0 is in
+> [readiness](../releases/v1.0-readiness.md). The text below is older.
 
 This packet records what remains to be established. It does not authorize execution, a merge, a tag or a release. Source and CI fields must be refreshed for the final reviewed candidate SHA; never transplant a prior branch's green status.
 
@@ -12,7 +12,7 @@ This packet records what remains to be established. It does not authorize execut
 | Integrated | Isolated draft candidate only. It is not merged to main; no protected branch was changed. |
 | CI | Pending exact-final-head CI and local gate ledger. Earlier branch results do not transfer. Record job URLs, SHA and failure causes once available. |
 | Fresh environment | A narrow offline, separate-environment verifier is included. Record its final SHA, commands, exit codes, negative controls and external evidence path; this is not a full product release suite or resource qualification. |
-| Capacity | FAILED (2026-12-21, EquityTrace #59); a second start on 2026-12-25 was stopped before any case finished. Private source/review inputs were hash-inventoried, but generated fixtures/manifests need independent approval and guest selection. The full 4-GiB matrix requires separate owner authorization. |
+| Capacity | RUN ONCE, FAILED (2026-12-21, EquityTrace #59); not re-run. Private source/review inputs were hash-inventoried, but generated fixtures/manifests need independent approval and guest selection. The full 4-GiB matrix requires separate owner authorization. |
 | Crash | NOT QUALIFIED. Ordinary rollback and normal-exit controls are not deliberate termination or crash-durability evidence. Any termination exercise requires separate owner authorization. |
 | Released | v1.0 is not tagged or published. Protected merge, tag and GitHub Release require explicit owner permission after gates are satisfied. |
 

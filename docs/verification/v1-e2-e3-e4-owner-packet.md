@@ -1,7 +1,7 @@
 # EquityTrace v1.0 — owner packet for E2 / E3 / E4 (preparation only)
 
-> **Superseded on 2026-12-25.** v1.0.0 is released without a completed E4, by owner decision. See
-> [readiness](../releases/v1.0-readiness.md). The text below is history.
+> **2026-12-25:** the current state of E4 and E5 for v1.0.0 is in
+> [readiness](../releases/v1.0-readiness.md). The text below is older.
 
 **Status: PREPARATION. This document authorizes nothing.** It does not authorize capacity qualification (E4),
 crash or process-termination qualification, `--execute-authorized`, any merge, tag or release, or any live

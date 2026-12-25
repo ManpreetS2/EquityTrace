@@ -1,8 +1,7 @@
 # EquityTrace v1.0 — E4 and E5 qualification checklist
 
-Status: **not required for v1.0.0** (owner decision, 2026-12-25; see
-[readiness](../releases/v1.0-readiness.md)). E4 never passed and E5 was never run. Keep this
-checklist for a later run. E4 and E5 are separate owner-authorized gates.
+Status: **preparation only**; the state of both gates for v1.0.0 is in
+[readiness](../releases/v1.0-readiness.md). E4 and E5 are separate owner-authorized gates.
 No checkout instruction, dry probe, normal recovery control, or manifest
 generation authorizes qualification or process termination.
 

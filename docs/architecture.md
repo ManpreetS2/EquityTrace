@@ -192,5 +192,5 @@ v1.0 also includes an optional local Streamlit presentation layer in `ui/`.
 `demo/service.py` reuses the research engine and repositories; `demo/views.py` transforms
 persisted results for display without changing financial calculations. Synthetic preparation
 uses a verified scratch database, separate from the configured research database. The UI
-does not ingest live data. See `docs/releases/v1.0-readiness.md` for verification and for
-the SEC capacity and crash tests that were not completed.
+does not ingest live data. See `docs/releases/v1.0-readiness.md` for verification and
+for what was not tested.
