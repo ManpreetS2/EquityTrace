@@ -9,6 +9,18 @@
 
 Both files are complete Markdown conversions of the **live Google Docs as read on 2026-10-26**, not abbreviated summaries. Original text paragraph order is retained, with heading and bullet markers converted to Markdown. Each file records the Google Docs revision and source modification date. No document tables were present.
 
+**Owner decision, 2026-12-25 (v1.0.0).** v1.0.0 is released from PR #122, not #55.
+
+- **E4 (capacity):** accepted by the owner with stated deviations. It passed on its third attempt, on commit
+  `bf14e00c` on one 4 GB Linux guest. The deviations are listed in
+  [readiness](docs/releases/v1.0-readiness.md).
+- **Supported size:** 189,021 facts and 24,095 filings in one database, across companies. The
+  code's limits of 250,000 facts and 50,000 filings per ingestion are not qualified.
+- **E5 (crash test):** not run, not required for v1.0.0, and listed as not tested. This replaces
+  the E5 release requirement below for v1.0.0 only.
+
+The owner approved this note, the merge, the tag and the publication of v1.0.0 on 2026-12-25.
+
 ## Candidate integration note — 2026-12-10
 
 An isolated draft combines the #38 product baseline with reviewed E2/E3/E5 source tips and this approved charter. Integrated source is not automatically independently reviewed, CI-passing, capacity-qualified, crash-qualified, merged, or released. Check the exact candidate PR head and [readiness ledger](docs/releases/v1.0-readiness.md). The approved charter and its source plans retain their original scope; this note records only candidate state.
