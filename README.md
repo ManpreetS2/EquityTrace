@@ -171,8 +171,8 @@ persisted run, HTML and JSON exports regenerate byte-identically.
 - Optional local Streamlit research demo; no hosted service or broker execution
 - No additional optimizer families beyond min-variance
 - No historical constituent database
-- Not tested in v1.0: very large data on a computer with 4 GB of memory. A bug found while preparing
-  for this was fixed, and the test was not run again.
+- Tested with large SEC data on a 4 GB Linux machine: up to 189,021 facts and 24,095 filings in one
+  database, which is the supported size ([details](docs/releases/v1.0.0.md))
 - Not tested in v1.0: recovery after the program is killed while it is saving. Back up your database
 
 ## License
