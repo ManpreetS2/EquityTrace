@@ -98,7 +98,7 @@ def render(service: DemoService) -> None:
     st.subheader("Limits", anchor=False)
     limitations_list()
     st.markdown(
-        "In this dataset prices are generated **independently of the fundamentals**, so no factor "
+        "In this dataset prices are generated **independently of the fundamentals**, so no measure "
         "has a built-in edge. A strategy can and often will lose money or trail the benchmark. "
         "That is the honest outcome, not a bug."
     )
