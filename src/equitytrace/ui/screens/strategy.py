@@ -17,8 +17,8 @@ from equitytrace.portfolio.models import BacktestResult, PortfolioBaseline, Port
 from equitytrace.ui.components import (
     fmt_num,
     goto_button,
+    page_header,
     status_label,
-    synthetic_banner,
     table,
 )
 from equitytrace.ui.state import load_run_cached
@@ -122,8 +122,10 @@ def _run_token(outcome: ValidationOutcome) -> str:
 
 
 def render(service: DemoService) -> None:
-    st.header("Strategy builder")
-    synthetic_banner()
+    page_header(
+        "Strategy builder",
+        "Describe a rule for choosing companies, check it, then run it.",
+    )
     status = service.status()
     if not status.prepared:
         st.info("Load the synthetic demo on the *Overview* screen first.")

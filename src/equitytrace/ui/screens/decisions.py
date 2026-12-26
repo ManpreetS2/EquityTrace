@@ -7,13 +7,15 @@ import streamlit as st
 from equitytrace.demo.service import DemoService
 from equitytrace.demo.views import decision_detail, decision_vs_effective_text
 from equitytrace.portfolio.models import RebalanceStatus
-from equitytrace.ui.components import fmt_dt, goto_button, status_label, synthetic_banner, table
+from equitytrace.ui.components import fmt_dt, goto_button, page_header, status_label, table
 from equitytrace.ui.state import pick_run
 
 
 def render(service: DemoService) -> None:
-    st.header("Inspect decisions")
-    synthetic_banner()
+    page_header(
+        "Inspect decisions",
+        "Why each name was chosen at each rebalance, and the filings behind it.",
+    )
     if not service.status().prepared:
         st.info("Load the synthetic demo on the *Overview* screen first.")
         goto_button("Go to Overview", "Overview", key="insp_goto_overview", primary=True)

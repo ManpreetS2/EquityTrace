@@ -59,13 +59,14 @@ def test_app_starts_without_preparing_anything_and_every_screen_handles_a_missin
     directory = tmp_path / "never-created"
     app = _app(directory, monkeypatch)
     _ok(app)
-    assert "EquityTrace" in app.title[0].value
+    assert "EquityTrace" in _texts(app.markdown)
     assert "SYNTHETIC DEMO DATA" in _texts(app.warning)
     assert [b.label for b in app.button] == ["Load synthetic demo"]
     for screen in SCREENS:
         app = _go(app, screen)
         _ok(app)
         assert app.session_state["screen"] == screen
+        assert _texts(app.warning).count("SYNTHETIC DEMO DATA") == 1  # shown once, everywhere
     for _ in range(3):
         app.run()
     assert not directory.exists()  # reruns never prepare data
@@ -308,6 +309,7 @@ def test_ui_code_cannot_inject_html_or_hold_database_connections() -> None:
         assert not re.search(r"^\s*(import duckdb|from duckdb)", text, re.M), path
         assert "cache_resource" not in text and "@st.cache" not in text, path
         assert "components.html" not in text, path
+        assert "st.html" not in text or path.name == "theme.py", path  # constants only
         assert "subprocess" not in text and "requests" not in text and "httpx" not in text, path
 
 

@@ -18,7 +18,7 @@ from equitytrace.ui.components import (
     fmt_money_m,
     fmt_num,
     goto_button,
-    synthetic_banner,
+    page_header,
     table,
 )
 
@@ -82,8 +82,10 @@ def _factor_rows(factors: list[FactorResult]) -> list[dict[str, Any]]:
 
 
 def render(service: DemoService) -> None:
-    st.header("Data explorer")
-    synthetic_banner()
+    page_header(
+        "Data explorer",
+        "What was public about a company on any date, and where each number came from.",
+    )
     if not service.status().prepared:
         st.info("Load the synthetic demo on the *Overview* screen first.")
         goto_button("Go to Overview", "Overview", key="ex_goto_overview", primary=True)

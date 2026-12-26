@@ -4,83 +4,72 @@ from __future__ import annotations
 
 import streamlit as st
 
+from equitytrace.demo.data import SYNTHETIC_NOTICE
 from equitytrace.demo.prepare import DemoPreparationError
 from equitytrace.demo.service import DemoService
 from equitytrace.factors.registry import list_factors
-from equitytrace.ui.components import goto_button, limitations_list, synthetic_banner
+from equitytrace.ui.components import (
+    goto_button,
+    id_field,
+    limitations_list,
+    page_header,
+    with_code,
+)
 from equitytrace.ui.state import clear_dataset_state
 
-LAYERS = (
-    ("1 · Evidence", "Synthetic SEC-style 10-K facts with filing and public-availability times"),
-    ("2 · Statements", "Canonical income, balance-sheet and cash-flow metrics with provenance"),
-    ("3 · Factors", "Transparent formulas such as ROA and revenue growth"),
-    ("4 · Rankings", "Deterministic ranks using each factor's registered direction"),
-    ("5 · Portfolio engine", "Decision vs effective dates, drifting weights, explicit costs"),
-    ("6 · Reports", "Standalone HTML and deterministic JSON from the saved run"),
+# (title, screen it opens, what happens there)
+STEPS = (
+    ("1. Explore the evidence", "Data explorer", "Pick a company and a date. See what was public."),
+    ("2. Build a strategy", "Strategy builder", "Start from a preset, adjust it and check it."),
+    ("3. Run it", "Strategy builder", "Nothing runs until you press Run backtest."),
+    ("4. Read the results", "Results", "Value over time, falls, benchmark and weights."),
+    ("5. Check the decisions", "Inspect decisions", "Why each name was chosen, and from what."),
+    ("6. Take it with you", "Reports & exports", "An HTML report and JSON records."),
 )
+COLUMNS = 3
 
 
 def render(service: DemoService) -> None:
-    st.title("EquityTrace — Transparent Equity Research")
-    st.caption(
-        "A point-in-time research platform. This is a research tool, not a trading application."
+    page_header(
+        "Research decisions, traced to their evidence",
+        "EquityTrace tests a stock-picking rule using only what was **public at the time of each "
+        "decision**, and keeps the evidence behind every choice.",
     )
-    synthetic_banner()
-
     status = service.status()
-    left, right = st.columns([3, 2])
-    with left:
-        st.subheader("What this demo shows")
-        st.markdown(
-            "EquityTrace only lets a research decision use evidence that was **public at the "
-            "decision time**. A fiscal year ending on 31 December is not usable until its 10-K "
-            "is accepted, weeks later. This demo runs the real engine on a small, fully "
-            "fictional dataset so you can watch that rule at work, offline."
-        )
-        columns = st.columns(len(LAYERS))
-        for column, (title, caption) in zip(columns, LAYERS, strict=True):
-            with column:
+    if status.prepared:
+        goto_button("Explore the evidence", "Data explorer", key="overview_start", primary=True)
+    else:
+        st.info(status.message, icon=":material/database:")
+        if st.button("Load synthetic demo", type="primary", key="load_demo"):
+            _prepare(service, overwrite=False)
+    st.markdown(
+        "This demo is about **how decisions are made, not profit**. Its prices are made up, so "
+        "its returns say nothing about real markets."
+    )
+
+    st.subheader("Six steps", anchor=False)
+    for start in range(0, len(STEPS), COLUMNS):
+        for column, (title, screen, text) in zip(
+            st.columns(COLUMNS), STEPS[start : start + COLUMNS], strict=True
+        ):
+            with column, st.container(border=True, height="stretch"):
                 st.markdown(f"**{title}**")
-                st.caption(caption)
-    with right:
-        st.subheader("Dataset")
-        if status.prepared:
-            st.success("Synthetic demo is loaded.", icon="✅")
-            st.write(
-                f"**{len(status.tickers)}** fictional securities · "
-                f"**{status.fact_count}** financial facts · **{status.bar_count:,}** daily bars"
-            )
-            st.write(
-                f"Prices {status.price_start.isoformat()} → {status.price_end.isoformat()} · "
-                f"{status.saved_run_count} saved run(s)"
-            )
-            st.caption(f"Tickers: {', '.join(status.tickers)} · benchmark SYNX (fictional)")
-            st.caption(f"Content digest: {(status.content_digest or '')[:16]}…")
-        else:
-            st.error(status.message, icon="🧱")
-            if st.button("Load synthetic demo", type="primary", key="load_demo"):
-                _prepare(service, overwrite=False)
-        st.write(f"**Fundamental factors in the registry:** {', '.join(list_factors())}")
-        st.caption(
-            "Valuation factors need share counts and raw prices, which this dataset does not "
-            "store; they report Unavailable instead of a guess."
-        )
+                st.markdown(text)
+                if status.prepared:
+                    goto_button(f"Open {screen}", screen, key=f"overview_open_{title[0]}")
 
     if status.prepared:
-        st.subheader("Quick demonstration")
-        steps = (
-            ("1. Explore evidence", "Data explorer", "Pick a company and an as-of date."),
-            ("2. Build a strategy", "Strategy builder", "Choose a preset, tweak, validate."),
-            ("3. Run it", "Strategy builder", "Nothing runs until you press Run."),
-            ("4. Inspect results", "Results", "NAV, drawdown, benchmark, weights."),
-            ("5. Audit decisions", "Inspect decisions", "Why each name was chosen."),
-            ("6. Export", "Reports & exports", "HTML report and JSON records."),
+        st.subheader("Demo data", anchor=False)
+        st.success("Synthetic demo is loaded.", icon=":material/check_circle:")
+        st.markdown(
+            f"**{len(status.tickers)}** fictional securities · "
+            f"**{status.fact_count}** financial facts · **{status.bar_count:,}** daily prices "
+            f"from {status.price_start.isoformat()} to {status.price_end.isoformat()} · "
+            f"**{status.saved_run_count}** saved run(s)"
         )
-        for column, (title, screen, caption) in zip(st.columns(len(steps)), steps, strict=True):
-            with column:
-                st.markdown(f"**{title}**")
-                st.caption(caption)
-                goto_button("Open", screen, key=f"overview_open_{title}")
+        st.caption(f"Tickers: {', '.join(status.tickers)} · benchmark SYNX (fictional)")
+        if status.content_digest:
+            id_field("Content digest", status.content_digest, key="overview_digest")
         with st.expander("Rebuild the demo database"):
             st.write(
                 "Rebuilding recreates the synthetic dataset and **deletes saved demo runs**. "
@@ -92,7 +81,16 @@ def render(service: DemoService) -> None:
             if st.button("Rebuild demo", disabled=not confirmed, key="rebuild_demo"):
                 _prepare(service, overwrite=True)
 
-    st.subheader("Limits you should keep in mind")
+    with st.expander("The measures it can rank companies by"):
+        for code in list_factors():
+            st.markdown(f"- {with_code(code)}")
+        st.caption(
+            "Valuation factors need share counts and raw prices, which this dataset does not "
+            "store; they report Unavailable instead of a guess."
+        )
+
+    st.subheader("Limits you should keep in mind", anchor=False)
+    st.markdown(SYNTHETIC_NOTICE)
     limitations_list()
 
 

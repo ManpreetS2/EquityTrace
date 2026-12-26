@@ -6,16 +6,18 @@ database access and no unescaped user text.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import streamlit as st
 
-from equitytrace.demo.data import SYNTHETIC_NOTICE
 from equitytrace.demo.explain import GENERIC_LIMITATIONS, METRIC_HELP
 from equitytrace.demo.views import MetricCell
 from equitytrace.reporting.html import HYPOTHETICAL_NOTICE
+from equitytrace.ui.labels import plain, with_code
+
+__all__ = ["plain", "with_code"]
 
 SCREENS: tuple[str, ...] = (
     "Overview",
@@ -26,7 +28,22 @@ SCREENS: tuple[str, ...] = (
     "Reports & exports",
     "Methodology & guide",
 )
-STATUS_ICON = {"success": "✅", "unavailable": "⚠️", "failed": "❌", "running": "⏳"}
+# Text and icon always go together, so status never depends on colour alone.
+_STATUS_ICON = {
+    "success": ":material/check_circle:",
+    "unavailable": ":material/block:",
+    "failed": ":material/error:",
+    "running": ":material/schedule:",
+}
+_STATUS_COLOR: dict[str, Literal["green", "yellow", "red"]] = {
+    "success": "green",
+    "unavailable": "yellow",
+    "failed": "red",
+}
+_SYNTHETIC_NOTE = (
+    "**SYNTHETIC DEMO DATA** · Fictional companies, filings and prices. "
+    "Not real performance, not investment advice."
+)
 
 
 def fmt_pct(value: float | None, digits: int = 2) -> str:
@@ -61,12 +78,43 @@ def format_metric(cell: MetricCell) -> str:
     return fmt_num(cell.value)
 
 
-def synthetic_banner() -> None:
-    st.warning(SYNTHETIC_NOTICE, icon="🧪")
+def synthetic_note() -> None:
+    """The slim note above every screen. ``app.py`` shows it; screens must not repeat it."""
+    with st.container(key="et_note"):
+        st.warning(_SYNTHETIC_NOTE)
+
+
+def page_header(title: str, lead: str) -> None:
+    """Screen title and one sentence saying what the screen is for."""
+    st.title(title, anchor=False)
+    st.markdown(lead)
 
 
 def hypothetical_notice() -> None:
     st.info(HYPOTHETICAL_NOTICE, icon=":material/info:")
+
+
+def status_message(status: str, text: str) -> None:
+    """A panel in the status's own colour. ``text`` is Markdown: put code names in backticks."""
+    show = {"success": st.success, "unavailable": st.warning, "failed": st.error}.get(
+        status, st.info
+    )
+    show(text, icon=_STATUS_ICON.get(status, ":material/info:"))
+
+
+def status_badge(status: str) -> None:
+    st.badge(plain(status), icon=_STATUS_ICON.get(status), color=_STATUS_COLOR.get(status, "gray"))
+
+
+def short_id(value: str, length: int = 8) -> str:
+    return value if len(value) <= length else f"{value[:length]}…"
+
+
+def id_field(label: str, value: str, *, key: str) -> None:
+    """A long ID shown short; opening it shows the full value with a copy button."""
+    with st.popover(f"{label} {short_id(value)}", key=key):
+        st.caption(f"Full {label}")
+        st.code(value, language=None, wrap_lines=True)
 
 
 def limitations_list() -> None:
@@ -82,24 +130,46 @@ def metric_grid(cells: Sequence[MetricCell], columns: int = 3) -> None:
                 help_text = METRIC_HELP.get(cell.key)
                 if cell.value is None and cell.unavailable_reason:
                     help_text = cell.unavailable_reason
-                st.metric(cell.label, format_metric(cell), help=help_text)
+                st.metric(cell.label, format_metric(cell), help=help_text, border=True)
 
 
 def status_label(status: str) -> str:
-    return f"{STATUS_ICON.get(status, '•')} {status.upper()}"
+    """One-word status for places that take only text, such as a list of saved runs."""
+    return status.upper()
 
 
 def table(
-    rows: list[dict[str, Any]], *, empty: str = "No rows to show.", height: int | None = None
+    rows: list[dict[str, Any]],
+    *,
+    headings: Mapping[str, str] | None = None,
+    formats: Mapping[str, str] | None = None,
+    empty: str = "No rows to show.",
+    height: int | None = None,
 ) -> None:
-    """Bounded table; values are shown as data, never interpreted as HTML."""
+    """Bounded table; values are shown as data, never interpreted as HTML.
+
+    ``headings`` maps a row key to the heading to show. ``formats`` maps a row key holding numbers
+    to a Streamlit number format such as ``"percent"`` or ``"%.4f"``. Neither changes the data.
+    """
     if not rows:
         st.caption(empty)
         return
-    if height is None:
-        st.dataframe(rows[:500], hide_index=True, width="stretch")
-    else:
-        st.dataframe(rows[:500], hide_index=True, width="stretch", height=height)
+    names, styles = headings or {}, formats or {}
+    config: dict[str, Any] = {
+        key: (
+            st.column_config.NumberColumn(names.get(key, key), format=styles[key])
+            if key in styles
+            else st.column_config.Column(names.get(key, key))
+        )
+        for key in {**names, **styles}
+    }
+    st.dataframe(
+        rows[:500],
+        hide_index=True,
+        width="stretch",
+        height="auto" if height is None else height,
+        column_config=config,
+    )
     if len(rows) > 500:
         st.caption(f"Showing the first 500 of {len(rows)} rows.")
 

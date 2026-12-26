@@ -1,0 +1,77 @@
+# Look of the local demo. Uses only fonts that ship with Streamlit, so it works offline.
+# Contrast of these colours is checked in tests/test_demo_theme.py (WCAG AA).
+
+[browser]
+gatherUsageStats = false
+
+[server]
+showEmailPrompt = false
+
+# Also hides Streamlit's own "install skills" pop-up, which covers the navigation.
+[logger]
+hideWelcomeMessage = true
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+font = "sans-serif"
+headingFont = "serif"
+codeFont = "monospace"
+baseFontSize = 16
+headingFontSizes = ["2.125rem", "1.625rem", "1.25rem", "1.125rem", "1rem", "0.875rem"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+metricValueFontSize = "1.5rem"
+metricValueFontWeight = 600
+codeFontSize = "0.8125rem"
+baseRadius = "0.375rem"
+buttonRadius = "0.375rem"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#17607A"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F5F6"
+textColor = "#1B2730"
+linkColor = "#17607A"
+borderColor = "#D5DDE1"
+codeTextColor = "#2F4654"
+codeBackgroundColor = "#F2F5F6"
+dataframeBorderColor = "#E1E7EA"
+dataframeHeaderBackgroundColor = "#F2F5F6"
+dataframeHeaderTextColor = "#465761"
+greenTextColor = "#1B6341"
+greenBackgroundColor = "#E7F3EC"
+yellowTextColor = "#73500B"
+yellowBackgroundColor = "#FBF3DD"
+redTextColor = "#A02C2C"
+redBackgroundColor = "#FBEAEA"
+blueTextColor = "#1C5670"
+blueBackgroundColor = "#E8F1F5"
+grayTextColor = "#55656F"
+grayBackgroundColor = "#EDF1F3"
+chartCategoricalColors = ["#17607A", "#C07A1E", "#5B7F4B", "#8A5A83", "#4F6FB0", "#A8543F", "#6E7B83", "#2E9488"]
+
+[theme.dark]
+primaryColor = "#2B7F9C"
+backgroundColor = "#11181D"
+secondaryBackgroundColor = "#1B252C"
+textColor = "#E3E9EC"
+linkColor = "#7CC0D8"
+borderColor = "#33424C"
+codeTextColor = "#C5D3DA"
+codeBackgroundColor = "#1B252C"
+dataframeBorderColor = "#2A3740"
+dataframeHeaderBackgroundColor = "#1B252C"
+dataframeHeaderTextColor = "#B4C2CA"
+greenTextColor = "#8FD0AC"
+greenBackgroundColor = "#17322A"
+yellowTextColor = "#E8C77A"
+yellowBackgroundColor = "#33290F"
+redTextColor = "#F0A3A0"
+redBackgroundColor = "#3B1D1E"
+blueTextColor = "#9CCDE0"
+blueBackgroundColor = "#17303B"
+grayTextColor = "#A9B7BF"
+grayBackgroundColor = "#253038"
+chartCategoricalColors = ["#58AECB", "#E0A24F", "#8DB77A", "#C295BB", "#8BA6E0", "#DD8D77", "#A5B2BA", "#5CC4B7"]

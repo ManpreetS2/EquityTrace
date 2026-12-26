@@ -24,8 +24,8 @@ from equitytrace.ui.components import (
     goto_button,
     hypothetical_notice,
     metric_grid,
+    page_header,
     status_label,
-    synthetic_banner,
     table,
 )
 from equitytrace.ui.state import pick_run
@@ -74,8 +74,10 @@ def run_header(service: DemoService, result: BacktestResult) -> None:
 
 
 def render(service: DemoService) -> None:
-    st.header("Results")
-    synthetic_banner()
+    page_header(
+        "Results",
+        "How a saved run turned out, read back exactly as it was saved.",
+    )
     if not service.status().prepared:
         st.info("Load the synthetic demo on the *Overview* screen first.")
         goto_button("Go to Overview", "Overview", key="res_goto_overview", primary=True)

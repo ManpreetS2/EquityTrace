@@ -13,8 +13,8 @@ from equitytrace.ui.components import (
     goto_button,
     hypothetical_notice,
     limitations_list,
+    page_header,
     status_label,
-    synthetic_banner,
 )
 from equitytrace.ui.state import pick_run
 
@@ -44,8 +44,10 @@ def strategy_json_for(result: BacktestResult) -> str:
 
 
 def render(service: DemoService) -> None:
-    st.header("Reports & exports")
-    synthetic_banner()
+    page_header(
+        "Reports & exports",
+        "Download a saved run as a report or as data.",
+    )
     hypothetical_notice()
     if not service.status().prepared:
         st.info("Load the synthetic demo on the *Overview* screen first.")

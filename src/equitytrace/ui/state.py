@@ -13,7 +13,7 @@ import streamlit as st
 
 from equitytrace.demo.service import DemoService, RunSummary
 from equitytrace.portfolio.models import BacktestResult
-from equitytrace.ui.components import fmt_dt, status_label
+from equitytrace.ui.components import fmt_dt, plain, status_label
 
 _RUN_ID = re.compile(r"[0-9a-f]{32}")
 
@@ -101,7 +101,7 @@ def load_run_cached(service: DemoService, run_id: str) -> BacktestResult | None:
 
 def run_label(summary: RunSummary) -> str:
     return (
-        f"{status_label(summary.status)} · {summary.factor} · {summary.baseline} · "
+        f"{status_label(summary.status)} · {plain(summary.factor)} · {plain(summary.baseline)} · "
         f"{fmt_dt(summary.created_at)} · {summary.run_id[:8]}"
     )
 

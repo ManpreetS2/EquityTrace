@@ -13,7 +13,7 @@ from equitytrace.ui.components import (
     fmt_money_m,
     goto_button,
     limitations_list,
-    synthetic_banner,
+    page_header,
     table,
 )
 
@@ -22,8 +22,10 @@ PIT_DATES = (date(2024, 3, 13), date(2024, 3, 14), date(2024, 3, 15))
 
 
 def render(service: DemoService) -> None:
-    st.header("Methodology & guided walkthrough")
-    synthetic_banner()
+    page_header(
+        "Methodology & guide",
+        "How the engine works, step by step, with live examples.",
+    )
     st.markdown(
         "**Architecture:** synthetic fixture → existing repositories and services → "
         "`ResearchStrategy` → `BacktestEngine` → persisted run → Streamlit / HTML / JSON. "

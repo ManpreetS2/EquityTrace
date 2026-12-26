@@ -118,6 +118,10 @@ def allocation_rows(result: BacktestResult) -> list[dict[str, Any]]:
     return rows
 
 
+# Both are at least 3:1 against the light and the dark page. The benchmark is grey and thinner.
+PORTFOLIO_COLOR = "#2B87A6"
+BENCHMARK_COLOR = "#85929A"
+
 NAV_AXIS_NOTE = (
     "The NAV axis does not start at zero: it is scaled to the data so differences between "
     "the lines are visible. Read it as relative change; the dashed line is the starting NAV."
@@ -142,7 +146,7 @@ def nav_chart(
     spec: dict[str, Any] = {
         "layer": [
             {
-                "mark": {"type": "line", "strokeWidth": 2},
+                "mark": {"type": "line"},
                 "encoding": {
                     "x": {"field": "date", "type": "temporal", "title": None},
                     "y": {
@@ -151,7 +155,20 @@ def nav_chart(
                         "scale": {"zero": False},
                         "title": f"NAV (starts at {initial_nav:g})",
                     },
-                    "color": {"field": "series", "type": "nominal", "title": None},
+                    "color": {
+                        "field": "series",
+                        "type": "nominal",
+                        "title": None,
+                        "scale": {
+                            "domain": ["Portfolio NAV", "Benchmark NAV"],
+                            "range": [PORTFOLIO_COLOR, BENCHMARK_COLOR],
+                        },
+                        "legend": {"orient": "top"},
+                    },
+                    "strokeWidth": {
+                        "condition": {"test": "datum.series === 'Portfolio NAV'", "value": 2.5},
+                        "value": 1.5,
+                    },
                     "tooltip": [
                         {"field": "date", "type": "temporal"},
                         {"field": "series", "type": "nominal"},
@@ -160,7 +177,7 @@ def nav_chart(
                 },
             },
             {
-                "mark": {"type": "rule", "strokeDash": [4, 4], "opacity": 0.6},
+                "mark": {"type": "rule", "strokeDash": [4, 4], "color": BENCHMARK_COLOR},
                 "encoding": {"y": {"datum": initial_nav}},
             },
         ]
@@ -172,7 +189,12 @@ def drawdown_chart(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], di
     """Drawdown from the running peak in percent; the zero baseline is the peak itself."""
     data = [{"date": row["date"].isoformat(), "drawdown": row["Drawdown"]} for row in rows]
     spec: dict[str, Any] = {
-        "mark": {"type": "area", "opacity": 0.5, "line": True},
+        "mark": {
+            "type": "area",
+            "color": PORTFOLIO_COLOR,
+            "opacity": 0.25,
+            "line": {"color": PORTFOLIO_COLOR, "strokeWidth": 1.5},
+        },
         "encoding": {
             "x": {"field": "date", "type": "temporal", "title": None},
             "y": {
