@@ -35,7 +35,7 @@ Records applied logical schema versions. Initialization is idempotent via
 
 Current labels: `0.2.0`, `0.3.0-a` (legacy alias `0.3.0a`), `0.3.0-a1`,
 `0.3.0-a2`, `0.3.0-b`, `0.3.0-c`, `1.0.0-a` (stock-split events + coverage), `1.0.0-b` (filings keyed
-by issuer and accession number), `1.1.0-a` (fact IDs use the exact value).
+by issuer and accession number).
 
 `filings` is keyed by `(cik, accession_number)`: one SEC filing can name several
 issuers, and each issuer keeps its own row. Any command that initializes the

@@ -179,16 +179,6 @@ def normalize_cik(value: str | int) -> str:
     return digits.zfill(10)
 
 
-def fact_value_text(value: float) -> str:
-    """The value as written into a fact ID, never merging two different values.
-
-    Ten significant digits, as before, when they hold the value exactly, so most
-    stored IDs do not change. Otherwise the shortest exact form.
-    """
-    short = f"{value:.10g}"
-    return short if float(short) == value else repr(value)
-
-
 def compute_fact_id(fact: FinancialFact | dict[str, Any]) -> str:
     """Compute a deterministic ID that uniquely identifies a financial fact."""
     if isinstance(fact, FinancialFact):
@@ -204,7 +194,7 @@ def compute_fact_id(fact: FinancialFact | dict[str, Any]) -> str:
             str(fact.fiscal_year or ""),
             fact.fiscal_period or "",
             fact.frame or "",
-            fact_value_text(fact.value),
+            f"{fact.value:.10g}",
         ]
     else:
         parts = [
@@ -219,7 +209,7 @@ def compute_fact_id(fact: FinancialFact | dict[str, Any]) -> str:
             str(fact.get("fiscal_year") or ""),
             str(fact.get("fiscal_period") or ""),
             str(fact.get("frame") or ""),
-            fact_value_text(float(fact["value"])) if fact.get("value") is not None else "",
+            f"{float(fact['value']):.10g}" if fact.get("value") is not None else "",
         ]
     digest = hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
     return digest[:32]
