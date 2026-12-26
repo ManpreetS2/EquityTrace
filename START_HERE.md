@@ -1,8 +1,8 @@
 # Start here
 
-Exact commands for EquityTrace **v1.0.0**. Read the
-[release notes](docs/releases/v1.0.0.md) first: they list the known issues and
-what was not tested.
+Exact commands for EquityTrace **v1.0.1**. Read the release
+notes for [v1.0.1](docs/releases/v1.0.1.md) and [v1.0.0](docs/releases/v1.0.0.md)
+first: they list the known issues and what was not tested.
 
 Read [PROJECT.md](PROJECT.md) and [release readiness](docs/releases/v1.0-readiness.md) for scope and what was checked. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
 [docs/architecture.md](docs/architecture.md) and [docs/metrics.md](docs/metrics.md)
@@ -38,6 +38,7 @@ EQUITYTRACE_SEC_EMAIL=you@example.com
 EQUITYTRACE_SEC_ORGANIZATION=EquityTrace Development
 ```
 
+Replace `you@example.com` with your own address; the placeholder is refused.
 The SEC requires an identifying User-Agent for EDGAR fair access. Tests do **not** need this email.
 
 Legacy `FILINGEDGE_*` variables still work temporarily when the matching
@@ -74,9 +75,8 @@ uv run equitytrace init-db
 ```
 
 Existing v0.1 / v0.2 / v0.3.0 / v0.3.1 / v0.3.2 databases are upgraded by the
-same command. Copy the database file first and do not stop the command: a stopped
-upgrade of a v0.3.0 or older database can leave a file that will not open (the
-[release notes](docs/releases/v1.0.0.md) show how to recover it).
+same command. Copy the database file first and do not stop the command: if
+it stops, run it again.
 
 ## 4. Ingest a company (live SEC)
 
@@ -175,8 +175,7 @@ uv run equitytrace research report RUN_ID --output reports/research.html
 uv run equitytrace research export RUN_ID --output exports/RUN_ID
 ```
 
-**Warning:** never give `research report` your database file as `--output`. With
-`--force`, the report replaces the database and all its data is lost.
+`research report` refuses to overwrite a database, even with `--force`.
 
 Report/export exit `0` means the artifact was written; research status may still
 be UNAVAILABLE/FAILED. Diagnostic reports must not invent success metrics.

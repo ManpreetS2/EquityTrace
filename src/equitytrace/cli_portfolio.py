@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from equitytrace.cli_messages import comma_hint, reason_hint, validation_message
 from equitytrace.config import ConfigurationError, Settings, clear_settings_cache, get_settings
 from equitytrace.database import initialize_database
 from equitytrace.factors.registry import UnknownFactorError
@@ -45,7 +47,7 @@ _BASELINE_ALIASES = {
 
 
 def _user_error(message: str, code: int = 1) -> None:
-    err_console.print(f"[bold red]Error:[/bold red] {message}")
+    err_console.print(f"[bold red]Error:[/bold red] {message}", soft_wrap=True)
     raise typer.Exit(code)
 
 
@@ -137,6 +139,8 @@ def backtest_cmd(
     ticker_list = tuple(part.strip() for part in tickers.split(",") if part.strip())
     if not ticker_list:
         _user_error("Provide at least one ticker via --tickers.")
+    if hint := comma_hint(list(ticker_list)):
+        _user_error(hint)
     try:
         request = BacktestRequest(
             tickers=ticker_list,
@@ -153,6 +157,8 @@ def backtest_cmd(
             explicit_dates=_parse_dates(explicit_dates),
             adjustment_mode=PriceAdjustmentMode.ALL,
         )
+    except ValidationError as exc:
+        _user_error(validation_message(exc))
     except (ValueError, UnknownFactorError) as exc:
         _user_error(str(exc))
 
@@ -192,6 +198,8 @@ def _print_result(result: BacktestResult) -> None:
                 title="portfolio backtest",
             )
         )
+        if hint := reason_hint(result.failure_reason, request):
+            err_console.print(hint, markup=False, soft_wrap=True)
         return
     assert metrics is not None
     console.print(

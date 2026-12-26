@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+import shutil
 import signal
+import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -376,6 +379,25 @@ CREATE INDEX IF NOT EXISTS idx_portfolio_equity_run ON portfolio_equity(run_id);
 )
 
 
+class NotADatabaseError(duckdb.IOException):
+    """The database path names an existing file that is not a DuckDB database."""
+
+
+def _require_file_backed(conn: duckdb.DuckDBPyConnection, path: Path) -> None:
+    """Reject a path DuckDB opened as something other than a database file.
+
+    It opens some files (``.json``, ``.csv``) as views of an in-memory database, so writes
+    would appear to succeed and be lost. Ask DuckDB rather than reading the file: on POSIX,
+    closing any other handle on a database drops this process's lock on it.
+    """
+    row = conn.execute(
+        "SELECT path FROM duckdb_databases() WHERE database_name = current_database()"
+    ).fetchone()
+    if row is None or row[0] is None:
+        conn.close()
+        raise NotADatabaseError(f"{path} is not a valid DuckDB database file.")
+
+
 # One writable open at a time, so no thread sees a database before it has been made safe.
 _OPEN_LOCK = threading.Lock()
 
@@ -430,15 +452,31 @@ class Database:
         """Open a new DuckDB connection. Caller owns and must close it."""
         if read_only:
             # Read-only replays the log in memory and never writes the database.
-            return duckdb.connect(str(self.path), read_only=True)
+            conn = self._open(read_only=True)
+            _require_file_backed(conn, self.path)
+            return conn
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with _OPEN_LOCK, _deferred_sigint():
-            conn = duckdb.connect(str(self.path))
+            conn = self._open(read_only=False)
+            # Before any other query: a failure past this point must not lose replayed entries.
             _secure_replayed_log(conn)
+            _require_file_backed(conn, self.path)
             # Reduce DuckDB peak memory during large Company Facts upserts.
             conn.execute("SET preserve_insertion_order=false")
             conn.execute("SET threads=2")
         return conn
+
+    def _open(self, *, read_only: bool) -> duckdb.DuckDBPyConnection:
+        try:
+            return duckdb.connect(str(self.path), read_only=read_only)
+        except duckdb.IOException as exc:
+            if "not a valid DuckDB database file" not in str(exc):
+                raise
+            raise NotADatabaseError(f"{self.path} is not a valid DuckDB database file.") from exc
+        except duckdb.CatalogException as exc:
+            if "in-memory database in read-only mode" not in str(exc):
+                raise
+            raise NotADatabaseError(f"{self.path} is not a valid DuckDB database file.") from exc
 
     @contextmanager
     def session(self, *, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
@@ -451,6 +489,8 @@ class Database:
 
     def initialize(self) -> None:
         """Create tables and indexes idempotently."""
+        with _OPEN_LOCK:
+            _recover_unreplayable_log(self.path)
         with self.session() as conn:
             conn.execute(SCHEMA_SQL)
             _ensure_market_symbol_mapping_schema(conn)
@@ -556,6 +596,79 @@ class Database:
                 ],
             )
         logger.info("Initialized DuckDB schema at %s", self.path)
+
+
+def _recover_unreplayable_log(path: Path) -> None:
+    """Reopen a database left by an upgrade that was stopped partway (#106).
+
+    DuckDB 1.5 cannot replay some schema changes from its write-ahead log when it opens the
+    file directly, so every command fails. Attaching the file to an in-memory database replays
+    the same log. The database and its logs are copied aside first.
+    """
+    path = path.resolve()  # DuckDB keeps the log beside a link's target.
+    log = Path(f"{path}.wal")
+    if not log.exists():
+        return
+    try:
+        # Read-only, so a failed replay leaves both files exactly as they were.
+        duckdb.connect(str(path), read_only=True).close()
+        return
+    except duckdb.ConnectionException:
+        return  # This process already has it open, so its log has been replayed.
+    except duckdb.Error as exc:
+        if "replaying WAL file" not in str(exc):
+            return  # Not this problem; the ordinary open that follows behaves as it always has.
+    # A read-only open also fails on some logs that a normal open replays without trouble.
+    logs = (log, Path(f"{log}.checkpoint"), Path(f"{log}.recovery"))
+    if _opens_from_a_copy(path, logs):
+        return
+    # A new name for every attempt: a rerun must not overwrite the copies of an earlier one.
+    stamp = time.time_ns()
+    # DuckDB can leave further logs beside the main one, and replaying it may consume them.
+    for part in (path, *logs):
+        if part.exists():
+            _copy_whole(part, Path(f"{part}.{stamp}.before-recovery"))
+    logger.warning(
+        "Recovering %s after an interrupted upgrade; copies kept as *.%s.before-recovery",
+        path,
+        stamp,
+    )
+    with _deferred_sigint():
+        conn = duckdb.connect()
+        try:
+            quoted = str(path).replace("'", "''")
+            conn.execute(f"ATTACH '{quoted}' AS recovering")
+            # As in _secure_replayed_log: CHECKPOINT first, or replayed index entries are lost.
+            conn.execute("CHECKPOINT recovering")
+        except BaseException:
+            with suppress(duckdb.Error):
+                conn.execute("PRAGMA disable_checkpoint_on_shutdown")
+            raise
+        finally:
+            conn.close()
+
+
+def _opens_from_a_copy(path: Path, logs: tuple[Path, ...]) -> bool:
+    """True unless a normal open cannot replay the log either. Tried on a throwaway copy."""
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=f".{path.name}.check-") as scratch:
+        for part in (path, *logs):
+            if part.exists():
+                shutil.copy2(part, Path(scratch) / part.name)
+        try:
+            duckdb.connect(str(Path(scratch) / path.name)).close()
+        except duckdb.Error as exc:
+            return "replaying WAL file" not in str(exc)
+    return True
+
+
+def _copy_whole(source: Path, target: Path) -> None:
+    """Copy so that `target` is either complete or absent, even if the disk fills up."""
+    partial = Path(f"{target}.partial")
+    try:
+        shutil.copy2(source, partial)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 _FILINGS_COLUMNS = (

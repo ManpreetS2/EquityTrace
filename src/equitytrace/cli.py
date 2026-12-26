@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,10 +16,11 @@ from rich.table import Table
 
 from equitytrace import __version__
 from equitytrace.cli_market import market_app
+from equitytrace.cli_messages import FriendlyGroup, comma_hint
 from equitytrace.cli_portfolio import portfolio_app
 from equitytrace.cli_research import research_app
 from equitytrace.config import ConfigurationError, Settings, clear_settings_cache, get_settings
-from equitytrace.database import Database, initialize_database
+from equitytrace.database import Database, NotADatabaseError, initialize_database
 from equitytrace.factors.engine import FactorEngine
 from equitytrace.factors.registry import UnknownFactorError, list_factors
 from equitytrace.financials.models import CanonicalValue, FinancialSnapshot
@@ -34,6 +36,7 @@ from equitytrace.timeutil import AS_OF_HELP, parse_as_of
 
 app = typer.Typer(
     name="equitytrace",
+    cls=FriendlyGroup,
     help=(
         "EquityTrace: transparent stock research backed by filings, factors, "
         "and historical evidence."
@@ -100,8 +103,14 @@ def _load_settings() -> Settings:
 
 
 def _user_error(message: str, code: int = 1) -> None:
-    err_console.print(f"[bold red]Error:[/bold red] {message}")
+    err_console.print(f"[bold red]Error:[/bold red] {message}", soft_wrap=True)
     raise typer.Exit(code)
+
+
+def _positive_market_cap(value: float | None) -> float | None:
+    if value is not None and not (math.isfinite(value) and value > 0):
+        raise typer.BadParameter("must be a positive number.")
+    return value
 
 
 @app.callback()
@@ -126,7 +135,10 @@ def init_db(
     """Initialize the DuckDB schema."""
     settings = _load_settings()
     path = database or settings.database_path
-    initialize_database(path)
+    try:
+        initialize_database(path)
+    except NotADatabaseError as exc:
+        _user_error(str(exc))
     console.print(f"[green]Initialized database[/green] at [cyan]{path}[/cyan]")
 
 
@@ -487,6 +499,7 @@ def factor_cmd(
         float | None,
         typer.Option(
             "--market-cap",
+            callback=_positive_market_cap,
             help=(
                 "Optional market-cap override for valuation factors. "
                 "Stored PIT market cap is used when omitted."
@@ -583,6 +596,7 @@ def factors_cmd(
         float | None,
         typer.Option(
             "--market-cap",
+            callback=_positive_market_cap,
             help=(
                 "Optional market-cap override for valuation factors. "
                 "Stored PIT market cap is used when omitted."
@@ -669,6 +683,8 @@ def rank_cmd(
     ticker_list = [part.strip().upper() for part in tickers.split(",") if part.strip()]
     if not ticker_list:
         _user_error("Provide at least one ticker via --tickers.")
+    if hint := comma_hint(ticker_list):
+        _user_error(hint)
 
     try:
         parsed_period = parse_period(period)

@@ -216,3 +216,73 @@ def test_ctrl_c_while_the_log_is_replayed(harness, tmp_path, monkeypatch):
         with pytest.raises(KeyboardInterrupt):
             db.connect()
     _assert_healthy_and_reloadable(harness, db)
+
+
+def _needs_recovery(path, *args, **kwargs):
+    """``duckdb.connect`` as it behaves on a log that only attaching can replay."""
+    # The read-only probe and the open of the throwaway copy both fail.
+    if kwargs.get("read_only") or "check-" in path:
+        raise duckdb.IOException("Failure while replaying WAL file (injected)")
+    return _REAL_CONNECT(path, *args, **kwargs)
+
+
+class _RecoveryConnection:
+    """The in-memory connection that recovery attaches the database to."""
+
+    def __init__(self, conn, at_checkpoint):
+        self._conn = conn
+        self._at_checkpoint = at_checkpoint
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def execute(self, sql, *args):
+        if sql == "CHECKPOINT recovering":
+            self._at_checkpoint()
+        return self._conn.execute(sql, *args)
+
+
+def _recovery_connect(at_checkpoint):
+    def connect(*args, **kwargs):
+        if args:
+            return _needs_recovery(*args, **kwargs)
+        return _RecoveryConnection(_REAL_CONNECT(), at_checkpoint)
+
+    return connect
+
+
+def test_recovery_of_an_interrupted_upgrade_keeps_index_entries(harness, tmp_path, monkeypatch):
+    db = _database_with_log(harness, monkeypatch, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(duckdb, "connect", _recovery_connect(lambda: None))
+        db.initialize()
+    assert list(tmp_path.glob("*.before-recovery"))
+    _assert_healthy_and_reloadable(harness, db)
+
+
+def test_failed_recovery_checkpoint_keeps_the_log(harness, tmp_path, monkeypatch):
+    db = _database_with_log(harness, monkeypatch, tmp_path)
+    log = _wal(db.path).read_bytes()
+
+    def fail() -> None:
+        raise duckdb.IOException("injected checkpoint failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(duckdb, "connect", _recovery_connect(fail))
+        with pytest.raises(duckdb.IOException, match="injected checkpoint"):
+            db.initialize()
+    assert _wal(db.path).read_bytes() == log
+    db.initialize()
+    _assert_healthy_and_reloadable(harness, db)
+
+
+def test_ctrl_c_during_recovery_waits_for_the_checkpoint(harness, tmp_path, monkeypatch):
+    db = _database_with_log(harness, monkeypatch, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            duckdb, "connect", _recovery_connect(lambda: signal.raise_signal(signal.SIGINT))
+        )
+        with pytest.raises(KeyboardInterrupt):
+            db.initialize()
+    assert not _wal(db.path).exists()
+    _assert_healthy_and_reloadable(harness, db)

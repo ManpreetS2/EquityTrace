@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Preferred EQUITYTRACE_* names with temporary FILINGEDGE_* fallbacks.
@@ -31,6 +32,43 @@ _ENV_ALIASES: tuple[tuple[str, str, str], ...] = (
     ),
     ("enable_cache", "EQUITYTRACE_ENABLE_CACHE", "FILINGEDGE_ENABLE_CACHE"),
 )
+
+
+# A plain ASCII address with a dotted domain; it goes into an HTTP header as written.
+_EMAIL_RE = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+"
+    r"(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,})"
+)
+# Only documentation placeholders: other example.com addresses are used by CI and tests.
+_PLACEHOLDER_NAMES = frozenset(
+    {
+        "you",
+        "your",
+        "name",
+        "yourname",
+        "your.name",
+        "your_name",
+        "your-name",
+        "youremail",
+        "your.email",
+        "your_email",
+        "your-email",
+    }
+)
+# Placeholder names are fine at a real domain; other names are fine at example.com (CI, tests).
+_EXAMPLE_DOMAINS = frozenset(
+    {"example.com", "example.org", "example.net", "domain.com", "email.com"}
+)
+_PLACEHOLDER_DOMAINS = frozenset(
+    {"yourdomain.com", "your-domain.com", "yourcompany.com", "your-company.com"}
+)
+
+
+def _is_placeholder_email(email: str) -> bool:
+    name, _, domain = email.lower().partition("@")
+    return domain in _PLACEHOLDER_DOMAINS or (
+        domain in _EXAMPLE_DOMAINS and name in _PLACEHOLDER_NAMES
+    )
 
 
 class ConfigurationError(RuntimeError):
@@ -193,6 +231,11 @@ class Settings(BaseSettings):
                 "(Legacy FILINGEDGE_SEC_EMAIL is still accepted temporarily.) "
                 "SEC fair-access policy requires an identifying User-Agent."
             )
+        if not _EMAIL_RE.fullmatch(self.sec_email) or _is_placeholder_email(self.sec_email):
+            raise ConfigurationError(
+                "EQUITYTRACE_SEC_EMAIL must be your own contact email address; "
+                "this one is a placeholder or not a valid address."
+            )
         return self.sec_email
 
     def require_twelve_data_api_key(self) -> str:
@@ -218,7 +261,15 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached application settings (emits legacy-env warnings once per process)."""
     emit_legacy_env_warnings()
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        # Name the variable and the rule only; values may be secrets.
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise ConfigurationError(f"Invalid setting. {problems}") from exc
 
 
 def clear_settings_cache() -> None:

@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from equitytrace.cli_messages import reason_hint
 from equitytrace.config import ConfigurationError, Settings, clear_settings_cache, get_settings
 from equitytrace.database import Database, initialize_database
 from equitytrace.factors.registry import get_factor
@@ -32,7 +33,7 @@ research_app = typer.Typer(
 
 
 def _user_error(message: str, code: int = 1) -> NoReturn:
-    err_console.print(f"[bold red]Error:[/bold red] {message}")
+    err_console.print(f"[bold red]Error:[/bold red] {message}", soft_wrap=True)
     raise typer.Exit(code)
 
 
@@ -147,6 +148,8 @@ def run_cmd(
         )
     )
     _print_fingerprint(digest)
+    if hint := reason_hint(result.failure_reason, request):
+        console.print(hint, markup=False, soft_wrap=True)
     if result.status is PortfolioRunStatus.SUCCESS and result.metrics is not None:
         metrics = result.metrics
         table = Table()
@@ -253,7 +256,7 @@ def show_cmd(
     # Retrieval succeeded regardless of historical research status.
 
 
-def _load_persisted_run(run_id: str, database: Path | None) -> BacktestResult:
+def _load_persisted_run(run_id: str, database: Path | None) -> tuple[BacktestResult, Path]:
     settings = _load_settings()
     path = database or settings.database_path
     if not path.exists():
@@ -263,7 +266,7 @@ def _load_persisted_run(run_id: str, database: Path | None) -> BacktestResult:
         loaded = PortfolioRepository(conn).get_run(run_id.strip())
     if loaded is None:
         _user_error(f"No portfolio run found for run_id={run_id!r}.")
-    return loaded
+    return loaded, path
 
 
 @research_app.command("report")
@@ -283,11 +286,11 @@ def report_cmd(
     ] = False,
 ) -> None:
     """Generate a standalone HTML research report from a persisted run."""
-    result = _load_persisted_run(run_id, database)
+    result, db_path = _load_persisted_run(run_id, database)
     digest = fingerprint_request(result.request)
     try:
         html = render_research_report(result)
-        written = write_html_report(output, html, force=force)
+        written = write_html_report(output, html, force=force, database=db_path)
     except ReportingError as exc:
         _user_error(str(exc))
     console.print(
@@ -320,10 +323,10 @@ def export_cmd(
     ] = False,
 ) -> None:
     """Export deterministic JSON for a persisted research run."""
-    result = _load_persisted_run(run_id, database)
+    result, db_path = _load_persisted_run(run_id, database)
     digest = fingerprint_request(result.request)
     try:
-        request_path, result_path = export_run_json(result, output, force=force)
+        request_path, result_path = export_run_json(result, output, force=force, database=db_path)
     except ReportingError as exc:
         _user_error(str(exc))
     console.print(

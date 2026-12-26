@@ -81,4 +81,5 @@ optimization, or skfolio transaction-cost modeling (EquityTrace costs stay nativ
 ### After v1.0
 
 Bug fixes that are drafted but not in v1.0.0 are listed as known issues in the
-[release notes](releases/v1.0.0.md).
+[release notes](releases/v1.0.0.md). v1.0.1 fixes most of them; see its
+[release notes](releases/v1.0.1.md).
