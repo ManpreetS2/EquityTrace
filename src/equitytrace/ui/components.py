@@ -6,6 +6,7 @@ database access and no unescaped user text.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any, Literal
@@ -44,6 +45,7 @@ _SYNTHETIC_NOTE = (
     "**SYNTHETIC DEMO DATA** · Fictional companies, filings and prices. "
     "Not real performance, not investment advice."
 )
+_MARKDOWN = re.compile(r"([\\`*_{}\[\]<>|$~:#])")
 
 
 def fmt_pct(value: float | None, digits: int = 2) -> str:
@@ -172,6 +174,25 @@ def table(
     )
     if len(rows) > 500:
         st.caption(f"Showing the first 500 of {len(rows)} rows.")
+
+
+def escape_markdown(text: str) -> str:
+    """Text as data: Markdown characters are shown, not obeyed."""
+    return _MARKDOWN.sub(r"\\\1", text)
+
+
+def text_table(columns: Sequence[str], rows: Sequence[Sequence[str]], *, figures: int = 0) -> None:
+    """A short table as plain text: cells wrap instead of being cut off.
+
+    The last ``figures`` columns are aligned right. Every cell is escaped, so it is shown as data.
+    """
+
+    def line(cells: Sequence[str]) -> str:
+        return "| " + " | ".join(escape_markdown(cell) for cell in cells) + " |"
+
+    left = len(columns) - figures
+    rule = "|" + "|".join([":--"] * left + ["--:"] * figures) + "|"
+    st.markdown("\n".join([line(columns), rule, *(line(row) for row in rows)]))
 
 
 def goto(screen: str) -> Callable[[], None]:

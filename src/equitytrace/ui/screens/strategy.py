@@ -15,11 +15,16 @@ from equitytrace.demo.service import DemoService, ValidationOutcome
 from equitytrace.factors.registry import get_factor, list_factors
 from equitytrace.portfolio.models import BacktestResult, PortfolioBaseline, PortfolioRunStatus
 from equitytrace.ui.components import (
+    fmt_dt,
     fmt_num,
     goto_button,
+    id_field,
     page_header,
+    plain,
     status_label,
-    table,
+    status_message,
+    text_table,
+    with_code,
 )
 from equitytrace.ui.state import load_run_cached
 
@@ -45,7 +50,6 @@ def _apply_payload(payload: dict[str, Any]) -> None:
             "sb_nav": float(payload.get("initial_nav", 1.0)),
             "sb_benchmark": str(payload.get("benchmark_symbol") or "(none)"),
             "sb_calendar": str(payload.get("calendar_symbol", "SYNX")),
-            "sb_view": "validate",
         }
     )
 
@@ -77,10 +81,6 @@ def _import_json(service: DemoService) -> None:
         st.session_state["sb_import_error"] = "Invalid strategy: " + "; ".join(outcome.errors)
         return
     _apply_payload(json.loads(outcome.canonical_json or "{}"))
-
-
-def _set_view(view: str) -> None:
-    st.session_state["sb_view"] = view
 
 
 def _bump_epoch() -> None:
@@ -137,126 +137,49 @@ def render(service: DemoService) -> None:
         _apply_payload(presets[0].payload)
     st.session_state.setdefault("sb_import_error", None)
 
-    st.subheader("1 · Start from a preset")
+    st.subheader("1. Pick a starting point", anchor=False)
     by_key = {p.key: p for p in presets}
     st.selectbox(
         "Preset",
         list(by_key),
-        format_func=lambda k: (
-            f"{'✅' if by_key[k].expectation == 'success' else '⚠️'} {by_key[k].title}"
-        ),
+        format_func=lambda k: by_key[k].title,
         key="sb_preset",
     )
     chosen = by_key[st.session_state.get("sb_preset", presets[0].key)]
-    st.caption(chosen.summary)
+    st.markdown(chosen.summary)
+    if chosen.expectation != "success":
+        st.caption("Made to end without a result, to show how the engine explains a refusal.")
     st.button("Load preset into the form", on_click=_load_preset, args=(service,), key="sb_load")
 
-    st.subheader("2 · Configure")
-    left, right = st.columns(2)
-    with left:
-        st.text_input("Strategy name", key="sb_name", max_chars=120)
-        st.text_area("Description", key="sb_desc", max_chars=500, height=80)
-        st.multiselect(
-            "Universe (tickers; type to add one that is not listed)",
-            options=list(status.tickers),
-            key="sb_tickers",
-            accept_new_options=True,
-            help="SYGA and SYGB are two classes of one issuer. Selecting both is refused.",
-        )
-        st.selectbox("Factor", list_factors(), key="sb_factor")
-        try:
-            direction = get_factor(str(st.session_state.get("sb_factor"))).ranking_direction
-            st.caption(f"Ranking direction (from the registry): **{direction}**")
-        except Exception:  # unknown factor cannot happen via the selectbox
-            st.caption("Ranking direction unavailable.")
-        st.number_input("Top-N names to hold", min_value=0, max_value=20, step=1, key="sb_top_n")
-        st.selectbox(
-            "Portfolio baseline",
-            [item.value for item in PortfolioBaseline],
-            key="sb_baseline",
-            help="Inverse-volatility and minimum-variance need 253 aligned closes; there is "
-            "no silent fallback to another method.",
-        )
-    with right:
-        dates = st.columns(2)
-        with dates[0]:
-            st.date_input(
-                "Start date",
-                min_value=date(2000, 1, 1),
-                max_value=date(2035, 12, 31),
-                key="sb_start",
-            )
-        with dates[1]:
-            st.date_input(
-                "End date", min_value=date(2000, 1, 1), max_value=date(2035, 12, 31), key="sb_end"
-            )
-        st.selectbox("Rebalance schedule", SCHEDULES, key="sb_schedule")
-        if st.session_state.get("sb_schedule") == "explicit":
-            st.text_area(
-                "Explicit decision dates (YYYY-MM-DD, one per line)", key="sb_explicit", height=90
-            )
-        st.number_input(
-            "Transaction cost (basis points of turnover)", min_value=0.0, step=1.0, key="sb_cost"
-        )
-        st.number_input("Initial NAV", min_value=0.0, step=0.5, key="sb_nav", format="%.4f")
-        st.selectbox("Benchmark", BENCHMARK_OPTIONS, key="sb_benchmark")
-        st.selectbox("Calendar symbol", ["SYNX"], key="sb_calendar")
+    st.subheader("2. Set the rule", anchor=False)
+    _rule_form(status.tickers)
+    _extra_settings(service)
 
-    with st.expander("Advanced: load a strategy from JSON"):
-        st.text_area("Strategy JSON", key="sb_json_text", height=140)
-        st.button(
-            "Load JSON into the form", on_click=_import_json, args=(service,), key="sb_import"
+    st.subheader("3. Check and run", anchor=False)
+    outcome = service.validate_strategy(_payload_from_form())
+    if outcome.ok:
+        for warning in outcome.warnings:
+            st.warning(warning, icon=":material/warning:")
+        status_message(
+            "success",
+            f"Valid strategy: {plain(str(st.session_state.get('sb_factor')))}, "
+            f"**{plain(outcome.ranking_direction).lower()}**. Checking does not run it.",
         )
-        if st.session_state.get("sb_import_error"):
-            st.error(st.session_state["sb_import_error"])
-
-    payload = _payload_from_form()
-    outcome = service.validate_strategy(payload)
-
-    st.subheader("3 · Validate and inspect")
-    st.caption("Validation is a pure check of the form. Editing a field never starts a backtest.")
-    cols = st.columns(3)
-    with cols[0]:
-        st.button(
-            "Validate strategy", on_click=_set_view, args=("validate",), key="sb_btn_validate"
-        )
-    with cols[1]:
-        st.button("Preview canonical JSON", on_click=_set_view, args=("json",), key="sb_btn_json")
-    with cols[2]:
-        st.button(
-            "Show economic fingerprint", on_click=_set_view, args=("fingerprint",), key="sb_btn_fp"
-        )
-    view = st.session_state.get("sb_view", "validate")
-    if not outcome.ok:
-        st.error("The strategy is not valid yet:")
+    else:
+        st.error("The strategy is not valid yet:", icon=":material/error:")
         for message in outcome.errors:
             st.markdown(f"- `{message}`")
-    else:
-        for warning in outcome.warnings:
-            st.warning(warning)
-        if view == "validate":
-            st.success(
-                f"Valid strategy. Factor ranks **{outcome.ranking_direction}**. "
-                "It has not been run.",
-                icon="✅",
-            )
-        elif view == "json":
-            st.code(outcome.canonical_json, language="json")
-        else:
-            st.code(outcome.fingerprint or "")
-            st.caption(
-                "SHA-256 of the canonical economic request: universe, factor, top-N, baseline, "
-                "dates, schedule, costs, NAV, benchmark and provider. Name, description, run "
-                "ID and timestamps are excluded, so the same economics always match."
-            )
-
-    st.subheader("4 · Run")
-    action = st.columns([1, 1, 1])
-    with action[0]:
-        run_clicked = st.button(
-            "Run backtest", type="primary", disabled=not outcome.ok, key="sb_run"
+    run_clicked = st.button("Run backtest", type="primary", disabled=not outcome.ok, key="sb_run")
+    st.caption(
+        "Only this button starts a backtest; editing a field never does. Pressing it again on "
+        "the same unchanged strategy opens the saved run instead of creating a duplicate."
+    )
+    with st.expander("Run it a second time, download it, or see the technical details"):
+        st.markdown(
+            "To deliberately create a second run of the same strategy, press *Run again* and then "
+            "*Run backtest*."
         )
-    with action[1]:
+        st.button("Run again (new run)", on_click=_bump_epoch, key="sb_again")
         st.download_button(
             "Download strategy JSON",
             data=outcome.canonical_json or "",
@@ -265,12 +188,16 @@ def render(service: DemoService) -> None:
             disabled=not outcome.ok,
             key="sb_download",
         )
-    with action[2]:
-        st.button("Run again (new run)", on_click=_bump_epoch, key="sb_again")
-    st.caption(
-        "A repeated click on the same unchanged strategy opens the saved run instead of "
-        "creating a duplicate. Use *Run again* to deliberately create a second run."
-    )
+        if outcome.fingerprint:
+            id_field("Economic fingerprint", outcome.fingerprint, key="sb_fingerprint")
+            st.caption(
+                "SHA-256 of the canonical economic request: universe, factor, top-N, baseline, "
+                "dates, schedule, costs, NAV, benchmark and provider. Name, description, run "
+                "ID and timestamps are excluded, so the same economics always match."
+            )
+        if outcome.canonical_json:
+            st.markdown("**Canonical JSON**")
+            st.code(outcome.canonical_json, language="json", wrap_lines=True)
 
     if run_clicked and outcome.ok and outcome.strategy is not None:
         try:
@@ -290,42 +217,114 @@ def render(service: DemoService) -> None:
             _show_outcome(service, shown)
 
 
+def _rule_form(tickers: tuple[str, ...]) -> None:
+    """The settings that make the rule. Everything else is in ``_extra_settings``."""
+    st.text_input("Strategy name", key="sb_name", max_chars=120)
+    st.multiselect(
+        "Companies to choose from",
+        options=list(tickers),
+        key="sb_tickers",
+        accept_new_options=True,
+        help="Type a ticker to add one that is not listed. SYGA and SYGB are two classes of one "
+        "issuer. Selecting both is refused.",
+    )
+    left, right = st.columns(2)
+    with left:
+        st.selectbox("Rank companies by", list_factors(), format_func=plain, key="sb_factor")
+        factor = str(st.session_state.get("sb_factor"))
+        try:
+            direction = plain(get_factor(factor).ranking_direction)
+        except Exception:  # unknown factor cannot happen via the selectbox
+            direction = "Ranking direction unavailable"
+        st.caption(f"{direction}. {with_code(factor)}")
+        st.selectbox(
+            "Weights",
+            [item.value for item in PortfolioBaseline],
+            format_func=plain,
+            key="sb_baseline",
+            help="Inverse-volatility and minimum-variance need 253 aligned closes; there is "
+            "no silent fallback to another method.",
+        )
+    with right:
+        st.number_input(
+            "How many to hold (top N)", min_value=0, max_value=20, step=1, key="sb_top_n"
+        )
+        st.caption("The best-ranked companies, exactly this many.")
+        st.selectbox("How often to choose again", SCHEDULES, format_func=plain, key="sb_schedule")
+    if st.session_state.get("sb_schedule") == "explicit":
+        st.text_area(
+            "Decision dates (YYYY-MM-DD, one per line)", key="sb_explicit", height="content"
+        )
+    start, end = st.columns(2)
+    with start:
+        st.date_input(
+            "Start date",
+            min_value=date(2000, 1, 1),
+            max_value=date(2035, 12, 31),
+            key="sb_start",
+        )
+    with end:
+        st.date_input(
+            "End date", min_value=date(2000, 1, 1), max_value=date(2035, 12, 31), key="sb_end"
+        )
+
+
+def _extra_settings(service: DemoService) -> None:
+    with st.expander("More settings: costs, benchmark, starting value, description"):
+        left, right = st.columns(2)
+        with left:
+            st.number_input(
+                "Trading cost (basis points of turnover)", min_value=0.0, step=1.0, key="sb_cost"
+            )
+            st.selectbox("Benchmark", BENCHMARK_OPTIONS, key="sb_benchmark")
+        with right:
+            st.number_input(
+                "Starting value (NAV)", min_value=0.0, step=0.5, key="sb_nav", format="%.4f"
+            )
+            st.selectbox("Trading calendar", ["SYNX"], key="sb_calendar")
+        st.text_area("Description", key="sb_desc", max_chars=500, height="content")
+    with st.expander("Load a strategy from JSON"):
+        st.text_area("Strategy JSON", key="sb_json_text", height=140)
+        st.button(
+            "Load JSON into the form", on_click=_import_json, args=(service,), key="sb_import"
+        )
+    # Outside the fold, so that a refused import is always seen.
+    if st.session_state.get("sb_import_error"):
+        st.error(st.session_state["sb_import_error"], icon=":material/error:")
+
+
 def _show_outcome(service: DemoService, result: BacktestResult) -> None:
-    st.subheader("Last run")
-    st.caption(f"Run ID `{result.run_id}` · {status_label(result.status.value)}")
-    if result.status is PortfolioRunStatus.SUCCESS:
-        st.success(
-            f"Research status SUCCESS · final NAV {fmt_num(result.final_nav)} (hypothetical, "
-            "synthetic).",
-            icon="✅",
+    st.subheader("Last run", anchor=False)
+    status, reason = result.status, result.failure_reason
+    if status is PortfolioRunStatus.SUCCESS:
+        text = (
+            f"Research status {status_label(status.value)} · final NAV "
+            f"{fmt_num(result.final_nav)} (hypothetical, synthetic)."
         )
-    elif result.status is PortfolioRunStatus.UNAVAILABLE:
-        st.warning(
-            f"Research status UNAVAILABLE — `{result.failure_reason}`. No performance exists "
-            "for this configuration.",
-            icon="⚠️",
+    elif status is PortfolioRunStatus.UNAVAILABLE:
+        text = (
+            f"Research status {status_label(status.value)} — {with_code(reason)}. No performance "
+            "exists for this configuration."
         )
-        st.write(explain_reason(result.failure_reason))
+    else:
+        text = (
+            f"Research status {status_label(status.value)} — {with_code(reason)}. "
+            "No performance is shown."
+        )
+    status_message(status.value, text)
+    if status is not PortfolioRunStatus.SUCCESS:
+        st.markdown(explain_reason(reason))
+    if status is PortfolioRunStatus.UNAVAILABLE:
         probe = service.probe_availability(result.request)
         if probe.note:
             st.caption(probe.note)
         if probe.rows:
-            st.caption(f"Factor availability at the first decision ({probe.probe_time}):")
-            table(
-                [
-                    {"Ticker": t, "Usable": "yes" if ok else "NO", "Detail": why}
-                    for t, ok, why in probe.rows
-                ]
+            st.caption(f"Factor availability at the first decision ({fmt_dt(probe.probe_time)}):")
+            text_table(
+                ["Company", "Usable", "Detail"],
+                [[t, "Yes" if ok else "No", why] for t, ok, why in probe.rows],
             )
-    else:
-        st.error(
-            f"Research status {result.status.value.upper()} — `{result.failure_reason}`. "
-            "No performance is shown.",
-            icon="❌",
-        )
-        st.write(explain_reason(result.failure_reason))
-    cols = st.columns(2)
-    with cols[0]:
-        goto_button("Open results", "Results", key="sb_open_results", primary=True)
-    with cols[1]:
+    with st.container(horizontal=True):
+        goto_button("Open results", "Results", key="sb_open_results")
         goto_button("Inspect decisions", "Inspect decisions", key="sb_open_inspect")
+    id_field("Run ID", result.run_id, key="sb_run_id")
