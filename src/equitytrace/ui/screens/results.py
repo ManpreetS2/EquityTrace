@@ -15,10 +15,10 @@ from equitytrace.demo.views import (
     NAV_AXIS_NOTE,
     PORTFOLIO_COLOR,
     allocation_rows,
-    drawdown_chart,
+    drawdown_points,
     equity_rows,
     metric_cells,
-    nav_chart,
+    nav_points,
     rebalance_summary_rows,
 )
 from equitytrace.factors.registry import UnknownFactorError, get_factor
@@ -130,7 +130,7 @@ def nav_figure(
     rows: list[dict[str, Any]], initial_nav: float
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Portfolio and benchmark NAV, each line named at its own end."""
-    data, _ = nav_chart(rows, initial_nav)
+    data = nav_points(rows)
     ends = {row["series"]: row for row in data}  # the last row of each series
     values = [row["nav"] for row in data] + [initial_nav]
     room = (max(values) - min(values)) * _LABEL_GAP
@@ -232,7 +232,7 @@ def _crosshair(series: str, value: str, shown: list[tuple[str, str, str]]) -> di
 
 def drawdown_figure(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Drawdown in the portfolio's colour, with its lowest point named."""
-    data, _ = drawdown_chart(rows)
+    data = drawdown_points(rows)
     lowest = min(data, key=lambda row: row["drawdown"])
     drawdown = {"field": "drawdown", "type": "quantitative"}
     left = {**drawdown, "title": "Below the peak"}
@@ -504,17 +504,19 @@ def _run_details(service: DemoService, result: BacktestResult) -> None:
             id_field("Economic fingerprint", fingerprint_request(request), key="res_fingerprint")
         left, right = st.columns(2)
         with left:
-            st.markdown(f"**Factor** {with_code(request.factor)}")
-            st.markdown(f"**Ranking direction** {direction}")
-            st.markdown(f"**Top-N** {request.top_n}")
-            st.markdown(f"**Baseline** {with_code(request.baseline.value)}")
-            st.markdown(f"**Schedule** {with_code(request.schedule.value)}")
-            st.markdown(f"**Costs** {request.cost_bps:g} bps")
+            st.markdown(f"**Measure** {with_code(request.factor)}")
+            st.markdown(f"**Ranking** {direction}")
+            st.markdown(f"**How many to hold (top N)** {request.top_n}")
+            st.markdown(f"**Weights** {with_code(request.baseline.value)}")
+            st.markdown(f"**How often it chose again** {with_code(request.schedule.value)}")
+            st.markdown(f"**Transaction cost** {request.cost_bps:g} basis points of turnover")
         with right:
-            st.markdown(f"**Universe** {', '.join(result.universe or request.tickers)}")
+            st.markdown(
+                f"**Companies to choose from** {', '.join(result.universe or request.tickers)}"
+            )
             st.markdown(f"**Dates** {fmt_date(request.start_date)} → {fmt_date(request.end_date)}")
             st.markdown(f"**Benchmark** {request.benchmark_symbol or 'none'}")
-            st.markdown(f"**Calendar** {request.calendar_symbol}")
+            st.markdown(f"**Trading calendar** {request.calendar_symbol}")
             st.markdown(
                 f"**Dataset** SYNTHETIC · `{manifest.dataset_id}` v{manifest.dataset_version}"
             )
@@ -526,7 +528,7 @@ def _warnings(result: BacktestResult) -> None:
     for warning in result.warnings:
         st.markdown(
             f"- **{plain(warning)}** (`{warning}`) — "
-            f"{WARNING_TEXT.get(warning, 'See the methodology screen.')}"
+            f"{WARNING_TEXT.get(warning, 'See *Methodology & guide*.')}"
         )
     audit = result.audit
     if audit is None:

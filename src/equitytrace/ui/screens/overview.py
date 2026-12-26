@@ -85,7 +85,7 @@ def render(service: DemoService) -> None:
         for code in list_factors():
             st.markdown(f"- {with_code(code)}")
         st.caption(
-            "Valuation factors need share counts and raw prices, which this dataset does not "
+            "Valuation measures need share counts and raw prices, which this dataset does not "
             "store; they report Unavailable instead of a guess."
         )
 

@@ -1,4 +1,4 @@
-# Architecture (1.0.1)
+# Architecture (1.1.0)
 
 EquityTrace is a layered Python application with a clear boundary between SEC I/O,
 normalization, persistence, canonical statements, factors, market data, and CLI.

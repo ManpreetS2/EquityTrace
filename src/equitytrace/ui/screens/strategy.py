@@ -191,7 +191,7 @@ def render(service: DemoService) -> None:
         if outcome.fingerprint:
             id_field("Economic fingerprint", outcome.fingerprint, key="sb_fingerprint")
             st.caption(
-                "SHA-256 of the canonical economic request: universe, factor, top-N, baseline, "
+                "SHA-256 of the canonical economic request: companies, measure, top N, weights, "
                 "dates, schedule, costs, NAV, benchmark and provider. Name, description, run "
                 "ID and timestamps are excluded, so the same economics always match."
             )
@@ -274,7 +274,10 @@ def _extra_settings(service: DemoService) -> None:
         left, right = st.columns(2)
         with left:
             st.number_input(
-                "Trading cost (basis points of turnover)", min_value=0.0, step=1.0, key="sb_cost"
+                "Transaction cost (basis points of turnover)",
+                min_value=0.0,
+                step=1.0,
+                key="sb_cost",
             )
             st.selectbox("Benchmark", BENCHMARK_OPTIONS, key="sb_benchmark")
         with right:
@@ -319,7 +322,10 @@ def _show_outcome(service: DemoService, result: BacktestResult) -> None:
         if probe.note:
             st.caption(probe.note)
         if probe.rows:
-            st.caption(f"Factor availability at the first decision ({fmt_dt(probe.probe_time)}):")
+            st.caption(
+                "Which companies had a usable value at the first decision "
+                f"({fmt_dt(probe.probe_time)}):"
+            )
             text_table(
                 ["Company", "Usable", "Detail"],
                 [[t, "Yes" if ok else "No", why] for t, ok, why in probe.rows],

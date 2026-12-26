@@ -12,17 +12,17 @@ import pytest
 from equitytrace.demo.service import DemoService
 from equitytrace.demo.views import (
     NAV_AXIS_NOTE,
-    allocation_chart,
     allocation_rows,
     decision_detail,
-    drawdown_chart,
+    drawdown_points,
     equity_rows,
     et_text,
     metric_cells,
-    nav_chart,
+    nav_points,
     rebalance_summary_rows,
 )
 from equitytrace.portfolio.models import BacktestResult
+from equitytrace.ui.screens.results import drawdown_figure, nav_figure
 
 
 @pytest.fixture(scope="module")
@@ -45,11 +45,11 @@ def test_nav_chart_uses_a_data_scaled_axis_with_a_visible_starting_reference(
     result: BacktestResult,
 ) -> None:
     rows = equity_rows(result)
-    data, spec = nav_chart(rows, result.request.initial_nav)
+    data, spec = nav_figure(rows, result.request.initial_nav)
     json.dumps({"data": data, "spec": spec})  # plain JSON, no date objects
-    line, rule = spec["layer"]
+    rule, line = spec["layer"][:2]
     assert line["encoding"]["y"]["scale"] == {"zero": False}
-    assert rule["encoding"]["y"] == {"datum": result.request.initial_nav}
+    assert rule["encoding"]["y"]["datum"] == result.request.initial_nav
     assert {row["series"] for row in data} == {"Portfolio NAV", "Benchmark NAV"}
     assert len(data) == 2 * len(result.equity)
     assert "does not start at zero" in NAV_AXIS_NOTE and "dashed" in NAV_AXIS_NOTE
@@ -61,36 +61,34 @@ def test_missing_benchmark_values_are_omitted_never_drawn_as_zero(result: Backte
     rows = [dict(row) for row in equity_rows(result)]
     for row in rows[10:20]:
         row["Benchmark NAV"] = None
-    data, _spec = nav_chart(rows, 1.0)
+    data = nav_points(rows)
     benchmark = [row for row in data if row["series"] == "Benchmark NAV"]
     assert len(benchmark) == len(rows) - 10
     assert all(row["nav"] is not None and row["nav"] > 0 for row in data)
 
 
 def test_drawdown_chart_is_a_percentage_below_the_running_peak(result: BacktestResult) -> None:
-    data, spec = drawdown_chart(equity_rows(result))
+    data, spec = drawdown_figure(equity_rows(result))
+    assert data == drawdown_points(equity_rows(result))
     json.dumps({"data": data, "spec": spec})
     assert all(point["drawdown"] <= 0 for point in data)
     assert min(point["drawdown"] for point in data) == pytest.approx(
         min(p.drawdown for p in result.equity)
     )
-    assert spec["encoding"]["y"]["axis"]["format"] == ".0%"
+    assert spec["layer"][0]["encoding"]["y"]["axis"]["format"] == "~%"
 
 
-def test_allocation_chart_stacks_to_one_hundred_percent_per_rebalance(
+def test_allocation_rows_stack_to_one_hundred_percent_per_rebalance(
     result: BacktestResult,
 ) -> None:
     rows = allocation_rows(result)
-    data, spec = allocation_chart(rows)
-    json.dumps({"data": data, "spec": spec})
-    assert all(row["target_weight"] > 0 for row in data)  # no zero bars for unheld names
+    assert all(row["target_weight"] > 0 for row in rows)  # no zero bars for unheld names
     by_session: dict[str, float] = {}
-    for row in data:
+    for row in rows:
         by_session[row["effective"]] = by_session.get(row["effective"], 0.0) + row["target_weight"]
         date.fromisoformat(row["effective"])
     assert len(by_session) == result.metrics.successful_rebalance_count  # type: ignore[union-attr]
     assert all(total == pytest.approx(1.0) for total in by_session.values())
-    assert spec["encoding"]["y"]["scale"] == {"domain": [0, 1]}
 
 
 def test_rebalance_table_shows_exchange_time_and_plain_strings(result: BacktestResult) -> None:

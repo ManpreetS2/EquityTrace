@@ -83,7 +83,7 @@ def render(service: DemoService) -> None:
     with st.expander("7. Every decision can be traced"):
         st.markdown(
             "1. Open *Inspect decisions* and pick a rebalance.\n"
-            "2. Read each name's rank, factor value, inputs and source filings.\n"
+            "2. Read each name's rank, value, inputs and source filings.\n"
             "3. Compare each filing's public time with the decision time.\n"
             "4. *Reports & exports* downloads the same evidence as HTML and deterministic JSON."
         )

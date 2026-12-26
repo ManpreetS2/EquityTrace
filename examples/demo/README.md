@@ -24,33 +24,35 @@ usage statistics are disabled. Useful flags: `--port`, `--no-browser`,
 
 ### Ten-step walkthrough (manual verification checklist)
 
-1. **Start** the app with the command above. The overview shows a red
-   "not prepared" state and a prominent `SYNTHETIC DEMO DATA` banner.
+1. **Start** the app with the command above. The browser opens by itself
+   and the terminal asks for nothing. The overview says the demo has not been prepared
+   yet. A `SYNTHETIC DEMO DATA` note stays in view on every screen.
 2. **Click *Load synthetic demo*.** The database is built in a few seconds under
    `data/demo/` (gitignored). Nothing is created until you click.
-3. **Data explorer:** pick `SYBR`, set the as-of date to 2024-03-13, then use the
-   *As-of comparison* tab ("Use the SYBR example"). FY2023 statements are
+3. **Data explorer:** pick `SYBR`, set *Show what was public on* to 2024-03-13, then use
+   the *Compare two dates* tab ("Use the SYBR example"). FY2023 statements are
    *Unavailable* on the 13th and on the 14th at 16:15 ET, and appear from the 15th,
    because the 10-K is accepted on 2024-03-14 at 16:30 ET.
 4. **Strategy builder:** choose a preset (for example *ROA quality · top 3 · equal
    weight · monthly*) and press *Load preset into the form*.
-5. **Modify** a parameter (top-N, factor, baseline, schedule, cost). Nothing runs
+5. **Modify** a parameter (how many to hold, measure, weights, how often to
+   choose again, or costs under *More settings*). Nothing runs
    when a field changes.
-6. **Validate:** use *Validate strategy*, *Preview canonical JSON* and *Show economic
-   fingerprint*. Invalid input (for example top-N = 0) shows the validation message
+6. **Check:** the form is checked as you edit. The JSON and economic fingerprint are in
+   the last fold. Invalid input (for example 0 companies to hold) shows the validation message
    and disables *Run backtest*.
 7. **Run backtest.** This is the only action that executes research. A second click
-   on the unchanged strategy opens the saved run; *Run again* creates a new one.
+   on the unchanged strategy opens the saved run; *Run again* under the same fold lets you create a new one.
 8. **Results / Inspect decisions:** read NAV, drawdown, benchmark, turnover, costs and
    target allocations; then pick a rebalance and compare each source filing's
-   *Public at* time with the decision time.
+   public time with the decision time.
 9. **Reports & exports:** download the standalone HTML report.
 10. **Download `request.json` and `result.json`** and compare them with the CLI
     (`research show` / `research export`, below). Regenerating a file from the
     same saved run gives identical bytes.
 
 Then try the four *Diagnostic* presets: they end **UNAVAILABLE** with an explanation
-(two share classes of one issuer, valuation factor without share counts, optimizer
+(two share classes of one issuer, valuation measure without share counts, optimizer
 without enough price history, prior-year evidence not yet public). No performance is
 shown for them.
 

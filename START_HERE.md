@@ -1,7 +1,7 @@
 # Start here
 
-Exact commands for EquityTrace **v1.0.1**. Read the release
-notes for [v1.0.1](docs/releases/v1.0.1.md) and [v1.0.0](docs/releases/v1.0.0.md)
+Exact commands for EquityTrace **v1.1.0**. Read the release
+notes for [v1.1.0](docs/releases/v1.1.0.md), [v1.0.1](docs/releases/v1.0.1.md) and [v1.0.0](docs/releases/v1.0.0.md)
 first: they list the known issues and what was not tested.
 
 Read [PROJECT.md](PROJECT.md) and [release readiness](docs/releases/v1.0-readiness.md) for scope and what was checked. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim

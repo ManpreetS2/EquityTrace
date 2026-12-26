@@ -81,9 +81,6 @@ def clear_dataset_state() -> None:
         "run_cache",
         "selected_run_id",
         "last_run_id",
-        "last_run_message",
-        "validation",
-        "probe",
         *RUN_BOUND_KEYS,
     ):
         st.session_state.pop(key, None)

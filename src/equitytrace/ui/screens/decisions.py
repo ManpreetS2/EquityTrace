@@ -37,7 +37,7 @@ _INPUT_WORDS = {
     "current_duration_days": "Days in this period",
     "prior_duration_days": "Days in the prior period",
     "debt_change_pct": "Debt change relative to prior debt",
-    "market_cap": "Market capitalisation",
+    "market_cap": "Market capitalization",
     "operating_margin": "Operating margin",
     "prior_operating_income": "Prior operating income",
     "prior_operating_margin": "Prior operating margin",
@@ -145,7 +145,7 @@ def _name_card(
     rank, value = row["Rank"], row["Factor value"]
     st.markdown(f"#### {'No rank' if rank is None else f'#{rank}'} · {symbol}")
     st.markdown(
-        f"{plain(provenance.get('factor')) if provenance else 'Factor value'} "
+        f"{plain(provenance.get('factor')) if provenance else 'Value'} "
         f"**{'Unavailable' if value is None else _number(value, digits)}** · "
         f"{row['Report period'] or 'period not stored'}"
     )

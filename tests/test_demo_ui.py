@@ -276,7 +276,7 @@ def test_unavailable_runs_are_explained_and_never_shown_as_performance(
     warnings = _texts(app.warning)
     assert "Research status UNAVAILABLE" in warnings and reason in warnings
     assert "Research status SUCCESS" not in _texts(app.success)
-    assert "Factor availability at the first decision" in _texts(app.caption) or (
+    assert "Which companies had a usable value at the first decision" in _texts(app.caption) or (
         "Calendar" in _texts(app.caption)
     )
 
