@@ -534,7 +534,7 @@ def test_methodology_states_every_limit_outside_the_folds(
     folded = "\n".join(_texts(e.markdown) for e in app.expander)
     for limit in GENERIC_LIMITATIONS:
         assert limit in _texts(app.markdown) and limit not in folded
-    assert "no factor has a built-in edge" in _texts(app.markdown)
+    assert "no measure has a built-in edge" in _texts(app.markdown)
 
 
 # ------------------------------------------------- state across navigation / rebuild
