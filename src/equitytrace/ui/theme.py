@@ -131,7 +131,9 @@ _CSS = """
 .st-key-screen [data-testid="stRadioOption"] p {
   white-space: nowrap; font-size: 0.9375rem; color: var(--et-band-ink);
 }
-.st-key-screen [data-testid="stRadioOption"]:hover { border-color: var(--et-band-later); }
+@media (hover: hover) {
+  .st-key-screen [data-testid="stRadioOption"]:hover { border-color: var(--et-band-later); }
+}
 .st-key-screen [data-testid="stRadioOption"][data-selected="true"] { border-color: var(--et-hot);
   }
 .st-key-screen [data-testid="stRadioOption"][data-selected="true"] p { font-weight: 700; }
@@ -386,6 +388,7 @@ dl.et-figures.et-figures, .et-figures.et-figures * { margin: 0; padding: 0; }
 .st-key-et_body [data-testid="stMetric"] { border-top: 1px solid var(--et-hair);
   padding-top: 0.75rem; }
 .st-key-et_body [data-testid="stMetricValue"] { letter-spacing: -0.02em; line-height: 1.15; }
+.st-key-et_body [role="tab"][aria-selected="true"] p { color: var(--et-accent); font-weight: 600; }
 .st-key-et_body [data-testid="stExpander"] details {
   border: 0; border-top: 1px solid var(--et-hair); border-radius: 0;
 }
