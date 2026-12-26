@@ -181,14 +181,19 @@ def test_inspecting_results_and_exports_never_reruns_research(
     results = _go(app, "Results")
     labels = {m.label: m.value for m in results.metric}
     assert labels["Final NAV"] != "Unavailable" and labels["Successful rebalances"] == "17"
-    assert "SUCCESS" in _texts(results.success)
+    assert ":material/check_circle: Success" in _texts(results.markdown)
     assert len(results.get("vega_lite_chart")) == 3  # NAV vs benchmark, drawdown, allocation
     assert "does not start at zero" in _texts(results.caption)
     assert "Metric definitions and units" in [e.label for e in results.expander]
     exports = _go(results, "Reports & exports")
     assert len(exports.get("download_button")) == 4
     inspected = _go(exports, "Inspect decisions")
-    assert [m.label for m in inspected.metric][:2] == ["Status", "Gross turnover"]
+    assert [m.label for m in inspected.metric] == [
+        "Gross turnover",
+        "Cost (NAV units)",
+        "NAV before cost",
+        "NAV after cost",
+    ]
     assert "different events" in _texts(inspected.info)
 
 
@@ -201,7 +206,7 @@ def test_selecting_a_rebalance_shows_the_decision_without_running_anything(
     app.selectbox(key="insp_idx").select(5).run()
     _ok(app)
     assert engine_calls == ["run"]
-    assert len(app.dataframe) >= 2  # selected names + evidence (+ filings)
+    assert len(app.dataframe) == 2  # raw rows and raw evidence, in the fold
 
 
 # --------------------------------------------------------- form and validation
