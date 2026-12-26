@@ -13,8 +13,8 @@ from equitytrace.ui.components import (
     goto_button,
     limitations_list,
     page_header,
+    text_table,
 )
-from equitytrace.ui.screens.explorer import text_table
 
 PIT_TICKER = "SYBR"
 PIT_DATES = (date(2024, 3, 13), date(2024, 3, 14), date(2024, 3, 15))

@@ -25,6 +25,7 @@ from equitytrace.ui.components import (
     plain,
     status_message,
     table,
+    text_table,
     with_code,
 )
 
@@ -33,7 +34,6 @@ DEFAULT_ASOF = date(2024, 3, 20)
 EXAMPLE = ("SYBR", date(2024, 3, 13), date(2024, 3, 15), 2023)
 _NO_FACT = "No matching facts available at as_of for period"
 _CODE = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
-_MARKDOWN = re.compile(r"([\\`*_{}\[\]<>|$~:#])")
 
 
 def _use_example() -> None:
@@ -41,20 +41,6 @@ def _use_example() -> None:
     st.session_state.update(
         {"ex_ticker": ticker, "cmp_a": before, "cmp_b": after, "cmp_fy": year, "ex_asof": after}
     )
-
-
-def text_table(columns: Sequence[str], rows: Sequence[Sequence[str]], *, figures: int = 0) -> None:
-    """A short table as plain text: cells wrap instead of being cut off.
-
-    The last ``figures`` columns are aligned right. Every cell is escaped, so it is shown as data.
-    """
-
-    def line(cells: Sequence[str]) -> str:
-        return "| " + " | ".join(_MARKDOWN.sub(r"\\\1", cell) for cell in cells) + " |"
-
-    left = len(columns) - figures
-    rule = "|" + "|".join([":--"] * left + ["--:"] * figures) + "|"
-    st.markdown("\n".join([line(columns), rule, *(line(row) for row in rows)]))
 
 
 def _value_text(item: CanonicalValue) -> str:

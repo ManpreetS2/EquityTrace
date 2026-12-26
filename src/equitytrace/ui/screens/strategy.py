@@ -23,9 +23,9 @@ from equitytrace.ui.components import (
     plain,
     status_label,
     status_message,
+    text_table,
     with_code,
 )
-from equitytrace.ui.screens.explorer import text_table
 from equitytrace.ui.state import load_run_cached
 
 SCHEDULES = ("monthly", "quarterly", "explicit")
