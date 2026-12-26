@@ -23,6 +23,17 @@ uv sync --all-groups --locked
 uv run python scripts/demo_research.py
 ```
 
+On macOS, first set `UV_NO_EDITABLE` as shown in §2. Runs you make in the
+interactive demo are saved in its own database, not yours. To open one from the
+command line, add `--database`; without it you see `No portfolio run found`, or
+`Database not found` if you have no database yet:
+
+```bash
+uv run equitytrace research show RUN_ID --database data/demo/equitytrace_demo.duckdb
+```
+
+`research report` and `research export` need the same option for demo runs.
+
 See [examples/demo/README.md](examples/demo/README.md).
 
 ## 1. Configure environment
@@ -61,10 +72,15 @@ EQUITYTRACE_DATABASE_PATH=data/filingedge.duckdb
 Requires [uv](https://github.com/astral-sh/uv) and Python 3.12+.
 
 ```bash
-uv sync --all-groups --no-editable
+export UV_NO_EDITABLE=1
+uv sync --all-groups
 ```
 
-Use `--no-editable` so the `equitytrace` CLI remains importable on macOS.
+`UV_NO_EDITABLE=1` keeps the `equitytrace` CLI importable on macOS. Set it in
+every new terminal. Passing `--no-editable` to `uv sync` alone is not enough: the
+next plain `uv run` switches back to an editable install. Linux and Windows do
+not need it. If you change the source code while it is set, run
+`uv sync --all-groups --reinstall-package equitytrace` to use the change.
 Python 3.12+ ignores `.pth` files marked `UF_HIDDEN`, which can happen with
 editable installs under recent macOS provenance rules.
 
@@ -93,7 +109,7 @@ uv run equitytrace ingest MSFT
 uv run equitytrace ingest GOOGL
 ```
 
-## 5. Explore statements and valuation factors
+## 5. Explore statements and factors
 
 ```bash
 uv run equitytrace filings AAPL
@@ -101,22 +117,12 @@ uv run equitytrace facts AAPL --concept Revenue
 uv run equitytrace facts-as-of AAPL --date 2024-01-15
 uv run equitytrace statements AAPL --period FY2023
 uv run equitytrace factor AAPL revenue-growth --period FY2023
-uv run equitytrace factor AAPL price-to-book --period FY2023
 uv run equitytrace factors AAPL --period FY2023
 uv run equitytrace db-info
 ```
 
-FCF yield, P/E, P/S, and P/B use stored PIT market cap when prices and shares
-are present. `--market-cap` is an optional override.
-
-Optional multi-name ranking after ingesting more tickers:
-
-```bash
-uv run equitytrace rank \
-  --tickers AAPL,MSFT,GOOGL \
-  --factor price-to-book \
-  --period FY2023
-```
+In the `factors` list, FCF yield, P/E, P/S and P/B show no value yet: they need
+the market data in §6. `--market-cap` is an optional override.
 
 ## 6. Optional market-data smoke (requires Twelve Data key)
 
@@ -126,12 +132,25 @@ uv run equitytrace market ingest AAPL --start 2020-01-01 --end 2024-12-31
 uv run equitytrace market ingest MSFT --start 2020-01-01 --end 2024-12-31
 uv run equitytrace market ingest GOOGL --start 2020-01-01 --end 2024-12-31
 uv run equitytrace market ingest SPY --asset-type etf --start 2020-01-01 --end 2024-12-31
-# Market cap and valuation factors need verified split coverage (see below):
+# Market cap and valuation factors need verified split coverage for each ticker (see below):
 uv run equitytrace market ingest-splits AAPL --start 2020-01-01 --end 2024-12-31
+uv run equitytrace market ingest-splits MSFT --start 2020-01-01 --end 2024-12-31
 uv run equitytrace market cap AAPL --date 2023-03-31
 uv run equitytrace market analytics AAPL --as-of 2024-12-31 --benchmark SPY
 uv run equitytrace market rank-metric momentum_12_1 AAPL MSFT --as-of 2024-12-31
+uv run equitytrace factor AAPL price-to-book --period FY2023 --as-of 2024-12-31
+uv run equitytrace rank \
+  --tickers AAPL,MSFT,GOOGL \
+  --factor price-to-book \
+  --period FY2023 \
+  --as-of 2024-12-31
 ```
+
+The two price-to-book commands need `--as-of`. Without it they use today's date,
+and a stored price more than 7 days older gives no value (`price_stale`). `rank`
+lists every ticker it leaves out, with the reason. GOOGL is always left out here
+(`multi_class_issuer_ambiguous`): Alphabet has two listed share classes, so
+EquityTrace does not guess its market cap.
 
 SEC-only workflows do not need a market-data key. Beta ranking is refused.
 
