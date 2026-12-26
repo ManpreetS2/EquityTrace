@@ -7,14 +7,14 @@ Any PR that materially changes module locations, responsibilities, persistence
 tables, runtime data flows, critical invariants, or test ownership must update
 this map in the same PR.
 
-The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). This map describes the v1.0.0 tree. Check [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases) for what is published.
+The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). This map describes the v1.0.1 tree. Check [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases) for what is published.
 
 ## Snapshot status
 
 | Field | Value |
 | --- | --- |
-| Package | `equitytrace` `1.0.0` |
-| Previous release | `v0.3.2` |
+| Package | `equitytrace` `1.0.1` |
+| Previous release | `v1.0.0` |
 | v0.3a | complete (v0.3.0) |
 | v0.3b | complete (v0.3.1) |
 | v0.3c | complete (v0.3.2) |

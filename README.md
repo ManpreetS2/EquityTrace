@@ -8,9 +8,10 @@ statements, fundamental factors, and research backtests you can validate, run,
 inspect, and export—with a CLI, standalone reports, and an optional local demo UI. There is no broker
 or live-trading layer.
 
-This is **EquityTrace v1.0.0**. Published versions are listed on
+This is **EquityTrace v1.0.1**. Published versions are listed on
 [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases); there is no PyPI package.
-Read the [release notes](docs/releases/v1.0.0.md) for known issues and for what was not tested.
+Read the release notes for [v1.0.1](docs/releases/v1.0.1.md) and [v1.0.0](docs/releases/v1.0.0.md) for
+known issues and for what was not tested.
 
 The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for what was and was not checked.
 
@@ -171,9 +172,9 @@ persisted run, HTML and JSON exports regenerate byte-identically.
 - Optional local Streamlit research demo; no hosted service or broker execution
 - No additional optimizer families beyond min-variance
 - No historical constituent database
-- Tested with large SEC data on a 4 GB Linux machine: up to 189,021 facts and 24,095 filings in one
-  database, which is the supported size ([details](docs/releases/v1.0.0.md))
-- Not tested in v1.0: recovery after the program is killed while it is saving. Back up your database
+- v1.0.0 (not later code) was tested with large SEC data on a 4 GB Linux machine: up to 189,021 facts
+  and 24,095 filings in one database, which is the supported size ([details](docs/releases/v1.0.0.md))
+- Not tested in v1.0.0 or v1.0.1: recovery after the program is killed while it is saving. Back up your database
 
 ## License
 

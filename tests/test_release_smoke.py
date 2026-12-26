@@ -44,7 +44,7 @@ def test_core_package_and_cli_import_without_streamlit() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "1.0.0"
+    assert result.stdout.strip() == "1.0.1"
 
 
 def test_offline_end_to_end_release_workflow(
