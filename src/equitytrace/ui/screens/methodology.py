@@ -18,7 +18,7 @@ from equitytrace.ui.components import (
     text_table,
 )
 from equitytrace.ui.dateline import date_line
-from equitytrace.ui.markup import show
+from equitytrace.ui.markup import fmt_day, show
 from equitytrace.ui.state import company_filings, lanes_at
 
 PIT_TICKER = "SYBR"
@@ -130,7 +130,7 @@ def _availability_example(service: DemoService) -> None:
             item = snap.income_statement.get("revenue")
             if item is not None and item.value is not None:
                 revenue = fmt_money_m(item.value)
-        rows.append([f"{day.isoformat()} 16:15 ET ({fmt_dt(as_of)})", latest, revenue])
+        rows.append([f"{fmt_day(day)} 16:15 ET ({fmt_dt(as_of)})", latest, revenue])
     text_table(["Decision time", "Newest public year", "Its revenue"], rows, figures=1)
     st.caption(
         "FY2023 appears only after the 2024-03-14 16:30 ET acceptance: not on the 13th, "
@@ -143,7 +143,7 @@ def _ranking_example(service: DemoService) -> None:
     days = (date(2024, 2, 29), date(2024, 3, 29))
     for column, day in zip(st.columns(2), days, strict=True):
         with column:
-            st.markdown(f"**Return on assets on {day.isoformat()}**")
+            st.markdown(f"**Return on assets on {fmt_day(day)}**")
             ranked = service.ranking_at(
                 ["SYAL", "SYBR", "SYCD", "SYDL", "SYEN", "SYFM", "SYGA"],
                 "roa",

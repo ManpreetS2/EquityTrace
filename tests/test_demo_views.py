@@ -11,7 +11,6 @@ import pytest
 
 from equitytrace.demo.service import DemoService
 from equitytrace.demo.views import (
-    NAV_AXIS_NOTE,
     allocation_rows,
     decision_detail,
     drawdown_points,
@@ -22,7 +21,8 @@ from equitytrace.demo.views import (
     rebalance_summary_rows,
 )
 from equitytrace.portfolio.models import BacktestResult
-from equitytrace.ui.screens.results import drawdown_figure, nav_figure
+from equitytrace.ui.dateline import ResultChart, curve_points
+from equitytrace.ui.screens.results import drawdown_figure
 
 
 @pytest.fixture(scope="module")
@@ -41,20 +41,16 @@ def test_eastern_labels_follow_daylight_saving_time() -> None:
     assert et_text(datetime(2024, 1, 31, 21, 15, tzinfo=UTC)) == "2024-01-31 16:15 EST"
 
 
-def test_nav_chart_uses_a_data_scaled_axis_with_a_visible_starting_reference(
-    result: BacktestResult,
-) -> None:
-    rows = equity_rows(result)
-    data, spec = nav_figure(rows, result.request.initial_nav)
-    json.dumps({"data": data, "spec": spec})  # plain JSON, no date objects
-    rule, line = spec["layer"][:2]
-    assert line["encoding"]["y"]["scale"] == {"zero": False}
-    assert rule["encoding"]["y"]["datum"] == result.request.initial_nav
-    assert {row["series"] for row in data} == {"Portfolio NAV", "Benchmark NAV"}
-    assert len(data) == 2 * len(result.equity)
-    assert "does not start at zero" in NAV_AXIS_NOTE and "dashed" in NAV_AXIS_NOTE
-    # The first point of both series is the starting NAV: the lines share one origin.
-    assert {row["nav"] for row in data[:2]} == {result.request.initial_nav}
+def test_result_chart_scale_fits_the_data_and_marks_the_start(result: BacktestResult) -> None:
+    points = curve_points(equity_rows(result), result.request.initial_nav)
+    chart = ResultChart(points)
+    json.dumps([chart.readings(), chart.day(chart.start)])  # plain JSON, no date objects
+    values = [v for p in points for v in (p.strategy, p.benchmark) if v is not None]
+    assert chart.ticks[0] <= min(values) and max(values) <= chart.ticks[-1]
+    assert 0.0 in chart.ticks and ">Start</u>" in chart.html(chart.end)
+    assert len(chart.readings()) == len(result.equity)
+    # The first point of both lines is the starting value: the lines share one origin.
+    assert (points[0].strategy, points[0].benchmark) == (0.0, 0.0)
 
 
 def test_missing_benchmark_values_are_omitted_never_drawn_as_zero(result: BacktestResult) -> None:

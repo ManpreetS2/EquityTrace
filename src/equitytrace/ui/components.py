@@ -180,8 +180,8 @@ def id_field(label: str, value: str, *, key: str) -> None:
 
 
 def limitations_list() -> None:
-    for item in GENERIC_LIMITATIONS:
-        st.markdown(f"- {item}")
+    with st.container(key="et_limits"):
+        st.markdown("\n".join(f"- {item}" for item in GENERIC_LIMITATIONS))
 
 
 def metric_grid(cells: Sequence[MetricCell], columns: int = 3) -> None:

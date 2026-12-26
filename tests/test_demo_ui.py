@@ -53,6 +53,12 @@ def _texts(elements: object) -> str:
     return "\n".join(str(getattr(item, "value", "")) for item in elements)  # type: ignore[attr-defined]
 
 
+def _html(app: AppTest) -> str:
+    """Everything shown with ``st.html``, except the stylesheet."""
+    parts = [str(item.proto.body) for item in app.get("html")]
+    return "\n".join(part for part in parts if not part.startswith("<style>"))
+
+
 def _plain_text(app: AppTest) -> str:
     """Markdown as read on screen: escaped characters without their backslash."""
     return re.sub(r"\\(.)", r"\1", _texts(app.markdown))
@@ -80,14 +86,16 @@ def test_app_starts_without_preparing_anything_and_every_screen_handles_a_missin
     directory = tmp_path / "never-created"
     app = _app(directory, monkeypatch)
     _ok(app)
-    assert "EquityTrace" in _texts(app.markdown)
-    assert "SYNTHETIC DEMO DATA" in _texts(app.warning)
+    assert "EquityTrace" in _html(app)
+    assert "Made-up companies, filings and prices." in _html(app)
     assert [b.label for b in app.button] == ["Load synthetic demo"]
     for screen in SCREENS:
         app = _go(app, screen)
         _ok(app)
         assert app.session_state["screen"] == screen
-        assert _texts(app.warning).count("SYNTHETIC DEMO DATA") == 1  # shown once, everywhere
+        assert (
+            _html(app).count("Made-up companies, filings and prices.") == 1
+        )  # shown once, everywhere
     for _ in range(3):
         app.run()
     assert not directory.exists()  # reruns never prepare data
@@ -101,7 +109,7 @@ def test_load_button_prepares_exactly_once_and_reruns_do_not_touch_the_database(
     app = _app(directory, monkeypatch)
     app.button(key="load_demo").click().run()
     _ok(app)
-    assert "Synthetic demo is loaded." in _texts(app.success)
+    assert "**8** fictional securities" in _texts(app.markdown)
     database = DemoPaths(directory).database
     stamp = database.stat().st_mtime_ns
     for screen in ("Overview", "Data explorer", "Strategy builder", "Overview"):
@@ -182,19 +190,20 @@ def test_inspecting_results_and_exports_never_reruns_research(
     labels = {m.label: m.value for m in results.metric}
     assert labels["Final NAV"] != "Unavailable" and labels["Successful rebalances"] == "17"
     assert ":material/check_circle: Success" in _texts(results.markdown)
-    assert len(results.get("vega_lite_chart")) == 3  # NAV vs benchmark, drawdown, allocation
+    assert len(results.get("vega_lite_chart")) == 2  # drawdown, allocation
+    assert "Growth since the start" in _html(results)  # NAV vs benchmark
     assert "does not start at zero" in _texts(results.caption)
     assert "Metric definitions and units" in [e.label for e in results.expander]
     exports = _go(results, "Reports & exports")
     assert len(exports.get("download_button")) == 4
     inspected = _go(exports, "Inspect decisions")
-    assert [m.label for m in inspected.metric] == [
-        "Gross turnover",
-        "Cost (NAV units)",
-        "NAV before cost",
-        "NAV after cost",
+    assert re.findall(r"<dt>(.+?)</dt><dd>.+?</dd><small>(.+?)</small>", _html(inspected)) == [
+        ("Share of the portfolio traded", "Gross turnover"),
+        ("Trading cost", "Cost, in NAV units"),
+        ("Value before cost", "NAV before cost"),
+        ("Value after cost", "NAV after cost"),
     ]
-    assert "different events" in _texts(inspected.info)
+    assert "different events" in _texts(inspected.caption)
 
 
 def test_selecting_a_rebalance_shows_the_decision_without_running_anything(
@@ -203,10 +212,19 @@ def test_selecting_a_rebalance_shows_the_decision_without_running_anything(
     app = _go(_app(demo_dir, monkeypatch), "Strategy builder")
     app.button(key="sb_run").click().run()
     app = _go(app, "Inspect decisions")
-    app.selectbox(key="insp_idx").select(5).run()
+    before = int(app.session_state["insp_idx"])
+    app.button(key="insp_idx_earlier").click().run()
+    assert app.session_state["insp_idx"] == before - 1
+    app.session_state["insp_idx"] = 0
+    app.run()
     _ok(app)
+    assert (
+        app.button(key="insp_idx_earlier").disabled
+        and not app.button(key="insp_idx_later").disabled
+    )
     assert engine_calls == ["run"]
-    assert len(app.dataframe) == 2  # raw rows and raw evidence, in the fold
+    # Raw rows and raw evidence, and the filings of the date line, each in a fold.
+    assert len(app.dataframe) == 3
 
 
 # --------------------------------------------------------- form and validation
@@ -332,7 +350,7 @@ def test_ui_code_cannot_inject_html_or_hold_database_connections() -> None:
         assert not re.search(r"^\s*(import duckdb|from duckdb)", text, re.M), path
         assert "cache_resource" not in text and "@st.cache" not in text, path
         assert "components.html" not in text, path
-        assert "st.html" not in text or path.name == "theme.py", path  # constants only
+        assert "st.html" not in text or path.name in ("theme.py", "markup.py"), path
         assert "subprocess" not in text and "requests" not in text and "httpx" not in text, path
 
 
@@ -364,7 +382,7 @@ def test_explorer_comparison_shows_a_fact_becoming_public(
     _ok(app)
     assert app.session_state["ex_ticker"] == "SYBR"
     text = _plain_text(app)
-    assert "| SYBR, FY2023 | On 2024-03-13 | On 2024-03-15 |" in text
+    assert "| SYBR, FY2023 | On 13 Mar 2024 | On 15 Mar 2024 |" in text
     assert "| Revenue | Unavailable | $3,250.0M |" in text
     assert "9 of 9 lines became public between the two dates" in _texts(app.success)
     assert "`0990000002-24-000001`, public since 2024-03-14 20:30 UTC" in _texts(app.success)
@@ -378,7 +396,7 @@ def test_explorer_says_what_was_public_and_folds_the_missing_lines_with_their_re
     app.date_input(key="ex_asof").set_value(date(2024, 3, 14)).run()  # accepted after the close
     _ok(app)
     panel = _texts(app.success)
-    assert "On 2024-03-14, 2 of SYBR's 3 filings were public." in panel
+    assert "On 14 Mar 2024, 2 of SYBR's 3 filings were public." in panel
     assert "Not public yet, so not used: 10-K for the period ended 2023-12-31" in panel
     assert "public from 2024-03-14 20:30 UTC" in panel
     text = _plain_text(app)
@@ -486,7 +504,7 @@ def test_strategy_form_has_one_main_button_and_shows_the_engine_view_of_the_form
     demo_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = _go(_app(demo_dir, monkeypatch), "Strategy builder")
-    assert [s.value for s in app.subheader] == [
+    assert [s.value for s in app.header] == [
         "1. Pick a starting point",
         "2. Set the rule",
         "3. Check and run",
@@ -513,7 +531,7 @@ def test_exports_say_what_each_file_is_for_and_the_strategy_file_loads_again(
         "What the engine was asked",
         "Strategy to run again",
     ):
-        assert f"**{title}**" in text
+        assert f"#### {title}" in text
     exported = strategy_json_for(result)
     for content in (DemoService.report_html(result), DemoService.result_json(result), exported):
         data = content.encode("utf-8")
@@ -568,7 +586,7 @@ def test_rebuilding_the_demo_clears_every_trace_of_the_previous_runs(
     app = _go(_app(demo_dir, monkeypatch), "Strategy builder")
     app.button(key="sb_run").click().run()
     old_run = str(app.session_state["selected_run_id"])
-    assert "Last run" in _texts(app.subheader)
+    assert "Last run" in _texts(app.header)
     app = _go(app, "Overview")
     app.checkbox(key="rebuild_ok").check().run()
     app.button(key="rebuild_demo").click().run()
@@ -577,7 +595,7 @@ def test_rebuilding_the_demo_clears_every_trace_of_the_previous_runs(
         assert key not in app.session_state, key
     app = _go(app, "Strategy builder")
     _ok(app)
-    assert "Last run" not in _texts(app.subheader)
+    assert "Last run" not in _texts(app.header)
     app = _go(app, "Results")
     assert "No saved runs yet" in _texts(app.info)
     assert DemoService(demo_dir).load_run(old_run) is None

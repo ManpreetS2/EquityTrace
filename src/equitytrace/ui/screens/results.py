@@ -23,7 +23,6 @@ from equitytrace.portfolio.models import BacktestResult, PortfolioRunStatus
 from equitytrace.strategy.models import fingerprint_request
 from equitytrace.ui.components import (
     day_control,
-    fmt_date,
     goto_button,
     hero,
     hypothetical_notice,
@@ -43,6 +42,7 @@ from equitytrace.ui.motion import mount
 from equitytrace.ui.picks import digits_apart
 from equitytrace.ui.screens.decisions import saved_curve
 from equitytrace.ui.state import company_filings, decision_index, has_result, pick_run
+from equitytrace.ui.theme import muted_text
 
 HEADLINE = ("total_return", "final_nav", "max_drawdown", "sharpe_ratio")
 # The first chart colour of the theme in use, so that it fits both light and dark.
@@ -109,6 +109,8 @@ def _end_labels(labels: list[tuple[float, str]]) -> dict[str, Any]:
         "labelExpr": f"{names}[indexof({json.dumps(values)}, datum.value)]",
         "labelOverlap": False,
         "labelPadding": 8,
+        "labelLimit": 0,
+        "minExtent": 92,
         "grid": False,
         "ticks": False,
         "domain": False,
@@ -392,9 +394,16 @@ def run_header(result: BacktestResult) -> None:
     st.caption(
         f"{plain(request.factor)} · top {request.top_n} of "
         f"{len(result.universe or request.tickers)} · {plain(request.baseline.value)} · "
-        f"{plain(request.schedule.value)} · {fmt_date(request.start_date)} → "
-        f"{fmt_date(request.end_date)}"
+        f"{plain(request.schedule.value)} · {fmt_day(request.start_date)} → "
+        f"{fmt_day(request.end_date)}"
     )
+
+
+def _draw(figure: tuple[list[dict[str, Any]], dict[str, Any]]) -> None:
+    """A chart with axis texts dark (or light) enough to read; Streamlit's own are too faint."""
+    data, spec = figure
+    words = {"labelColor": muted_text(), "titleColor": muted_text()}
+    st.vega_lite_chart(data, {**spec, "config": {"axis": words}}, width="stretch")
 
 
 def _charts(result: BacktestResult) -> None:
@@ -403,7 +412,7 @@ def _charts(result: BacktestResult) -> None:
         if not any(row["Benchmark NAV"] is not None for row in rows):
             st.caption("No benchmark series is available for this run.")
         st.header("How far it fell", anchor=False)
-        st.vega_lite_chart(*drawdown_figure(rows), width="stretch")
+        _draw(drawdown_figure(rows))
         st.caption(
             "Drawdown is measured from the highest NAV reached so far; zero means at a peak."
         )
@@ -411,7 +420,7 @@ def _charts(result: BacktestResult) -> None:
     allocations = allocation_rows(result)
     if allocations:
         tallest = max(row["target_weight"] for row in allocations)
-        st.vega_lite_chart(*allocation_figure(allocations), width="stretch")
+        _draw(allocation_figure(allocations))
         st.caption(
             f"One bar per rebalance: the taller the bar, the larger the weight. The tallest is "
             f"{tallest:.2%}; no bar means the company was not held. "
@@ -485,7 +494,7 @@ def _run_details(service: DemoService, result: BacktestResult) -> None:
             st.markdown(
                 f"**Companies to choose from** {', '.join(result.universe or request.tickers)}"
             )
-            st.markdown(f"**Dates** {fmt_date(request.start_date)} → {fmt_date(request.end_date)}")
+            st.markdown(f"**Dates** {fmt_day(request.start_date)} → {fmt_day(request.end_date)}")
             st.markdown(f"**Benchmark** {request.benchmark_symbol or 'none'}")
             st.markdown(f"**Trading calendar** {request.calendar_symbol}")
             st.markdown(

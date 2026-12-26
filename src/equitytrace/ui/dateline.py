@@ -12,6 +12,8 @@ from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cached_property
+from itertools import pairwise
 from typing import Any
 
 from equitytrace.demo.service import FilingRow
@@ -118,12 +120,14 @@ def date_line(lanes: Sequence[Lane], days: Sequence[datetime], index: int = 0) -
         for y in range(first, last + 1, step)
     )
     many = len(lanes) > MANY_LANES
-    box = ' tabindex="0" role="region" aria-label="Filings by company, scrolls"' if many else ""
+    box = 'class="et-scroll" tabindex="0" role="region" aria-label="Filings by company, scrolls"'
+    rows = f'<div role="list">{rows}</div>'
+    if many:
+        rows = f"<div {box}>{rows}</div>"
     return (
-        f'<div class="et-line{" et-many" if many else ""}" data-day="{index}"{box}>'
+        f'<div class="et-line{" et-many" if many else ""}" data-day="{index}">'
         f'<div class="et-over">{_pointer(at, _share(at, start, end))}</div>'
-        f'<div role="list">{rows}</div><div class="et-years" aria-hidden="true">{years}</div></div>'
-        + _key(lanes)
+        f'{rows}<div class="et-years" aria-hidden="true">{years}</div></div>' + _key(lanes)
     )
 
 
@@ -178,25 +182,31 @@ def _key(lanes: Sequence[Lane]) -> str:
     return f'<div class="et-key">{"".join(parts)}</div>'
 
 
-def filings_sentence(lanes: Sequence[Lane], at: datetime) -> tuple[str, str]:
-    """The headline and the sentence after it: how many of the filings were public."""
+def filings_sentence(lanes: Sequence[Lane], at: datetime, whose: str = "") -> tuple[str, str]:
+    """The headline and the sentence after it: how many of the filings were public.
+
+    ``whose`` names the company when the line shows a single one.
+    """
     marks = [mark for lane in lanes for mark in lane.marks]
     total, public = len(marks), sum(mark.public for mark in marks)
     later, day = total - public, fmt_day(at)
+    by = f" from {whose}" if whose else ""
     if not total:
-        return f"On {day}, no filings are stored.", "There is nothing to place on the line."
+        return f"On {day}, no filings{by} are stored.", "There is nothing to place on the line."
     if total == 1:
         if public:
-            return f"On {day}, the one filing here was public.", "Nothing came out later."
+            return f"On {day}, the one filing{by} was public.", "Nothing came out later."
         return (
-            f"On {day}, the one filing here was not public yet.",
-            "It came later, so EquityTrace could not use it.",
+            f"On {day}, the one filing{by} was not public yet.",
+            "It came out later, so EquityTrace could not use it.",
         )
+    these = f"the {total} filings{by}" if whose else f"these {total} filings"
     if not later:
-        return f"On {day}, all {total} of these filings were public.", "Nothing here came later."
+        both = f"all {total} filings{by}" if whose else f"all {total} of these filings"
+        return f"On {day}, {both} were public.", "Nothing here came later."
     if not public:
         return (
-            f"On {day}, none of these {total} filings were public yet.",
+            f"On {day}, none of {these} were public yet.",
             "They all came later, so EquityTrace could not use them.",
         )
     was = "was" if public == 1 else "were"
@@ -205,7 +215,7 @@ def filings_sentence(lanes: Sequence[Lane], at: datetime) -> tuple[str, str]:
         if later == 1
         else f"The other {later} came later, so EquityTrace could not use them."
     )
-    return f"On {day}, only {public} of these {total} filings {was} public.", rest
+    return f"On {day}, only {public} of {these} {was} public.", rest
 
 
 def pick_cards(picks: Sequence[Pick]) -> str:
@@ -260,7 +270,8 @@ def so_far_figures(point: CurvePoint, index: int = 0) -> str:
     return (
         f'<dl class="et-figures" data-day="{index}">'
         + "".join(
-            f'<div class="{"et-bad" if bad else ""}"><dd>{esc(value)}</dd><dt>{esc(name)}</dt></div>'
+            f'<div class="{"et-bad" if bad else ""}"><dd>{esc(value)}</dd>'
+            f"<dt>{esc(name)}</dt></div>"
             for value, name, bad in figure_cells(point)
         )
         + "</dl>"
@@ -276,6 +287,13 @@ def _ticks(low: float, high: float) -> list[float]:
     if first == last:
         last += 1
     return [i * step for i in range(first, last + 1)]
+
+
+# The room a name takes beside the day, in percent of the chart: across (on a chart of 540px or
+# more, and on a phone's) and down.
+WIDE_NAME, NARROW_NAME, NAME_HEIGHT = 19.0, 38.0, 8
+_SIDE = {False: "12px", True: "calc(-100% - 12px)"}
+_NAMES = (("et-strat", "Strategy"), ("et-bench", "Benchmark"))
 
 
 class ResultChart:
@@ -328,21 +346,75 @@ class ResultChart:
         names = [("et-strat", now.strategy)]
         if now.benchmark is not None:
             names.append(("et-bench", now.benchmark))
-        top = max(value for _, value in names)
-        above = next(css for css, value in names if value == top)
-        side = " et-left" if share > 70 else ""
+        wide = self._places(share, [value for _, value in names], WIDE_NAME)
+        narrow = self._places(share, [value for _, value in names], NARROW_NAME)
         return {
             "s": round(share, 3),
             "shift": _shift(share),
             "flag": fmt_day(at),
             "tags": [
-                [
-                    f"{css} {'et-above' if css == above else 'et-below'}{side}",
-                    min(88.0, max(12.0, self._y(value))),
-                ]
-                for css, value in names
+                {"--y": f"{y}%", "--x": _SIDE[left], "--ny": f"{ny}%", "--nx": _SIDE[nleft]}
+                for (y, left), (ny, nleft) in zip(wide, narrow, strict=True)
             ],
         }
+
+    @cached_property
+    def _rows(self) -> list[tuple[float, float, int, int]]:
+        """Each piece of either line: from, to, and the highest and lowest row it touches."""
+        pieces = []
+        for name in ("strategy", "benchmark"):
+            for a, b in pairwise(self.points):
+                one, two = getattr(a, name), getattr(b, name)
+                if one is not None and two is not None:
+                    top, low = sorted((self._y(one), self._y(two)))
+                    pieces.append((self._x(a.at), self._x(b.at), int(top), int(low) + 1))
+        return pieces
+
+    def _places(
+        self, share: float, values: Sequence[float], width: float
+    ) -> list[tuple[int, bool]]:
+        """A free place for each name beside the day: (centre in percent, left of the day?).
+
+        A name goes as near to its own line as it can without covering either line or the other
+        name, and the names keep the order of the lines.
+        """
+        half = NAME_HEIGHT // 2 + 1
+        spots: list[tuple[int, bool, bool]] = []
+        for left in (False, True):
+            start, stop = (share - width, share) if left else (share, share + width)
+            if start < 0 or stop > 100:
+                continue
+            taken = [False] * 102
+            for a, b, top, low in self._rows:
+                if b >= start and a <= stop:
+                    for row in range(max(0, top), min(101, low) + 1):
+                        taken[row] = True
+            spots += [
+                (y, left, any(taken[y - half : y + half + 1])) for y in range(half, 101 - half)
+            ]
+        own = [self._y(value) for value in values]
+
+        def cost(n: int, spot: tuple[int, bool, bool]) -> float:
+            y, left, covers = spot
+            # Right of the day is the usual side; a name nearer to the other line would mislead.
+            wrong = len(own) > 1 and abs(y - own[1 - n]) + 1 < abs(y - own[n])
+            return abs(y - own[n]) + 3 * left + 25 * wrong + 500 * covers
+
+        ranked = [sorted((cost(n, spot), spot) for spot in spots) for n in range(len(own))]
+        if len(own) == 1:
+            return [ranked[0][0][1][:2]]
+        first_above = own[0] <= own[1]
+        best, pair = math.inf, (ranked[0][0][1], ranked[1][0][1])
+        for price, one in ranked[0]:
+            if price + ranked[1][0][0] >= best:
+                break
+            for other_price, two in ranked[1]:
+                if price + other_price >= best:
+                    break
+                apart = abs(one[0] - two[0]) >= NAME_HEIGHT or one[1] != two[1]
+                if apart and (one[0] == two[0] or (one[0] < two[0]) == first_above):
+                    best, pair = price + other_price, (one, two)
+        return [pair[0][:2], pair[1][:2]]
 
     def readings(self) -> list[list[Any]]:
         """Every saved day as text for the pointer or the keyboard, with where it is drawn."""
@@ -363,7 +435,8 @@ class ResultChart:
         shapes = f"--et-one:{self._path('strategy')};--et-two:{self._path('benchmark')}"
         lines = '<i class="et-bench"></i><i class="et-strat"></i>'
         grid = "".join(
-            f'<i class="et-grid{" et-zero" if abs(t) < 1e-12 else ""}" style="top:{self._y(t)}%"></i>'
+            f'<i class="et-grid{" et-zero" if abs(t) < 1e-12 else ""}" '
+            f'style="top:{self._y(t)}%"></i>'
             for t in self.ticks
         )
         # Enough decimals for one step: none from 1% up, one from 0.1% up, and so on.
@@ -374,9 +447,9 @@ class ResultChart:
             for t in self.ticks
         )
         tags = "".join(
-            f'<s class="{css}" style="left:{now["s"]}%;top:{top}%">'
-            f"{'Strategy' if css.startswith('et-strat') else 'Benchmark'}</s>"
-            for css, top in now["tags"]
+            f'<s class="{css}" style="left:{now["s"]}%;'
+            f'{";".join(f"{name}:{value}" for name, value in place.items())}">{text}</s>'
+            for (css, text), place in zip(_NAMES, now["tags"], strict=False)
         )
         point = so_far(self.points, at) or self.points[0]
         words = (

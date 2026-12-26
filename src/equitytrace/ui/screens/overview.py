@@ -83,9 +83,12 @@ def render(service: DemoService, top: DeltaGenerator) -> None:
                     if status.prepared:
                         goto_button(f"Open {NAV[screen]}", screen, key=f"overview_open_{title[0]}")
 
+    st.header("Limits you should keep in mind", anchor=False)
+    st.markdown(SYNTHETIC_NOTICE)
+    limitations_list()
+
     if status.prepared:
         _demo_data(service, status)
-
     with st.expander("The measures it can rank companies by"):
         for code in list_factors():
             st.markdown(f"- {with_code(code)}")
@@ -93,10 +96,6 @@ def render(service: DemoService, top: DeltaGenerator) -> None:
             "Valuation measures need share counts and raw prices, which this dataset does not "
             "store; they report Unavailable instead of a guess."
         )
-
-    st.header("Limits you should keep in mind", anchor=False)
-    st.markdown(SYNTHETIC_NOTICE)
-    limitations_list()
 
 
 # --------------------------------------------------------------- the date line
@@ -193,21 +192,21 @@ def _line_without_run(service: DemoService, top: DeltaGenerator, status: DemoSta
 
 
 def _demo_data(service: DemoService, status: DemoStatus) -> None:
-    st.header("Demo data", anchor=False)
-    st.success("Synthetic demo is loaded.", icon=":material/check_circle:")
-    st.markdown(
-        f"**{len(status.tickers)}** fictional securities · "
-        f"**{status.fact_count}** financial facts · **{status.bar_count:,}** daily prices "
-        f"from {status.price_start.isoformat()} to {status.price_end.isoformat()} · "
-        f"**{status.saved_run_count}** saved run(s)"
-    )
-    st.caption(f"Tickers: {', '.join(status.tickers)} · benchmark SYNX (fictional)")
-    if status.content_digest:
-        id_field("Content digest", status.content_digest, key="overview_digest")
-    with st.expander("Rebuild the demo database"):
-        st.write(
-            "Rebuilding recreates the synthetic dataset and **deletes saved demo runs**. "
-            "Only a database that carries the EquityTrace demo marker can be replaced."
+    runs = status.saved_run_count
+    with st.expander("Demo data: what is loaded, and how to rebuild it"):
+        st.markdown(
+            f"**{len(status.tickers)}** fictional securities · "
+            f"**{status.fact_count}** financial facts · **{status.bar_count:,}** daily prices "
+            f"from {fmt_day(status.price_start)} to {fmt_day(status.price_end)} · "
+            f"**{runs}** saved {'run' if runs == 1 else 'runs'}"
+        )
+        st.caption(f"Tickers: {', '.join(status.tickers)} · benchmark SYNX (fictional)")
+        if status.content_digest:
+            id_field("Content digest", status.content_digest, key="overview_digest")
+        st.markdown(
+            "**Rebuild the demo database.** This recreates the synthetic dataset and **deletes "
+            "saved demo runs**. Only a database that carries the EquityTrace demo marker can be "
+            "replaced."
         )
         confirmed = st.checkbox("I understand saved demo runs will be deleted", key="rebuild_ok")
         if st.button("Rebuild demo", disabled=not confirmed, key="rebuild_demo"):

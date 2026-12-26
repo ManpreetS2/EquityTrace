@@ -13,12 +13,12 @@ from equitytrace.demo.service import DemoService
 from equitytrace.demo.views import allocation_rows, decision_detail, equity_rows, metric_cells
 from equitytrace.portfolio.models import BacktestResult, RebalanceStatus
 from equitytrace.ui.components import format_metric
+from equitytrace.ui.picks import digits_apart
+from equitytrace.ui.screens.decisions import saved_curve
 from equitytrace.ui.screens.results import (
     allocation_figure,
     benchmark_sentence,
-    digits_apart,
     drawdown_figure,
-    nav_figure,
 )
 
 APP = str(Path(__file__).resolve().parents[1] / "src" / "equitytrace" / "ui" / "app.py")
@@ -89,18 +89,16 @@ def test_charts_draw_the_saved_values_and_name_their_lines(
 ) -> None:
     result = saved[1]
     rows = equity_rows(result)
-    data, spec = nav_figure(rows, result.request.initial_nav)
-    json.dumps([data, spec])
-    assert [r["nav"] for r in data if r["series"] == "Portfolio NAV"] == [
-        p.nav for p in result.equity
+    points, chart = saved_curve(result)
+    start = result.request.initial_nav
+    assert [p.strategy for p in points] == [p.nav / start - 1 for p in result.equity]
+    assert [p.benchmark for p in points] == [
+        None if p.benchmark_nav is None else p.benchmark_nav / start - 1 for p in result.equity
     ]
-    assert [r["nav"] for r in data if r["series"] == "Benchmark NAV"] == [
-        p.benchmark_nav for p in result.equity
-    ]
-    ends = spec["layer"][2]["encoding"]["y"]["axis"]
-    assert ends["values"][:2] == [result.equity[-1].nav, result.equity[-1].benchmark_nav]
-    assert '"Portfolio", "Benchmark"' in ends["labelExpr"]
-    assert spec["layer"][1]["encoding"]["color"]["legend"] is None
+    assert chart is not None
+    html = chart.html(result.rebalances[0].decision_at)
+    assert ">Strategy</s>" in html and ">Benchmark</s>" in html
+    assert len(chart.readings()) == len(result.equity)
 
     drawdown, drawdown_spec = drawdown_figure(rows)
     json.dumps([drawdown, drawdown_spec])
@@ -113,20 +111,6 @@ def test_charts_draw_the_saved_values_and_name_their_lines(
     # Heights are proportional to weights.
     ratios = [(r["bottom"] - r["top"]) / r["target_weight"] for r in bars]
     assert ratios == pytest.approx([ratios[0]] * len(ratios))
-
-
-def test_lines_that_end_together_or_lack_a_benchmark_are_still_named(
-    saved: tuple[Path, BacktestResult],
-) -> None:
-    rows = [dict(row) for row in equity_rows(saved[1])]
-    rows[-1]["Benchmark NAV"] = rows[-1]["Portfolio NAV"]
-    _, touching = nav_figure(rows, 1.0)
-    assert touching["layer"][1]["encoding"]["color"]["legend"] == {"orient": "top", "title": None}
-    for row in rows:
-        row["Benchmark NAV"] = None
-    data, alone = nav_figure(rows, 1.0)
-    assert {row["series"] for row in data} == {"Portfolio NAV"}
-    assert "Portfolio" in alone["layer"][2]["encoding"]["y"]["axis"]["labelExpr"]
 
 
 def _open(directory: Path, screen: str, run_id: str, monkeypatch: pytest.MonkeyPatch) -> AppTest:
@@ -161,7 +145,8 @@ def test_each_card_shows_rank_value_filings_and_labelled_inputs(
 ) -> None:
     directory, result = saved
     app = _open(directory, "Inspect decisions", result.run_id, monkeypatch)
-    app.selectbox(key="insp_idx").select_index(2).run()
+    app.session_state["insp_idx"] = 2
+    app.run()
     assert not app.exception
     words = _words(app)
     detail = decision_detail(result.rebalances[2])
@@ -193,10 +178,13 @@ def test_a_rebalance_that_failed_is_explained_and_keeps_its_totals(
     changed = result.model_copy(update={"rebalances": (failed, *result.rebalances[1:])})
     monkeypatch.setattr(DemoService, "load_run", lambda self, run_id: changed)
     app = _open(directory, "Inspect decisions", result.run_id, monkeypatch)
+    app.session_state["insp_idx"] = 0
+    app.run()
     warning = "\n".join(str(w.value) for w in app.warning)
     assert "`baseline_unavailable`" in warning
     assert "kept its prior weights and no costs were charged" in warning
-    assert len(app.metric) == 4
+    html = "\n".join(str(item.proto.body) for item in app.get("html"))
+    assert f"<dd>{failed.post_cost_nav:.6f}</dd><small>NAV after cost</small>" in html
 
 
 def test_a_filing_published_after_the_decision_is_called_a_leak(
@@ -208,4 +196,6 @@ def test_a_filing_published_after_the_decision_is_called_a_leak(
     changed = result.model_copy(update={"rebalances": (early, *result.rebalances[1:])})
     monkeypatch.setattr(DemoService, "load_run", lambda self, run_id: changed)
     app = _open(directory, "Inspect decisions", result.run_id, monkeypatch)
+    app.session_state["insp_idx"] = 0
+    app.run()
     assert "Public by decision? **NO — LEAK**" in _words(app)

@@ -13,8 +13,10 @@ from equitytrace.demo.views import BENCHMARK_COLOR, PORTFOLIO_COLOR
 from equitytrace.factors.registry import get_factor, list_factors
 from equitytrace.portfolio.models import PortfolioBaseline, PortfolioRunStatus
 from equitytrace.ui.labels import PLAIN, plain, with_code
+from equitytrace.ui.theme import LOOK
 
 ROOT = Path(__file__).resolve().parents[1]
+UI = ROOT / "src" / "equitytrace" / "ui"
 CONFIG: dict[str, Any] = tomllib.loads(
     (ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8")
 )
@@ -61,14 +63,47 @@ def test_text_and_chart_colours_meet_wcag_aa(mode: str) -> None:
     assert not {c: round(contrast(c, page), 2) for c in drawn if contrast(c, page) < 3}
 
 
+@pytest.mark.parametrize("mode", [0, 1])
+def test_the_date_line_colours_can_be_read(mode: int) -> None:
+    look = {name: pair[mode] for name, pair in LOOK.items()}
+    texts = {
+        "page": ("ink", "muted", "accent", "bad", "strategy", "bench-ink"),
+        "note": ("note-ink",),
+        "band": ("band-ink", "band-muted", "band-held"),
+        "hot": ("hot-ink",),
+        "band-button": ("band-button-ink",),
+    }
+    for back, fronts in texts.items():
+        for front in fronts:
+            assert contrast(look[front], look[back]) >= 4.5, (front, back)
+    # Lines and marks need 3:1. "band-muted" also draws the dashed ring of a later filing.
+    for front, back in (
+        ("bench", "page"),
+        ("hot", "band"),
+        ("band-later", "band"),
+        ("band-muted", "band"),
+        ("heavy", "page"),
+    ):
+        assert contrast(look[front], look[back]) >= 3, (front, back)
+
+
 def test_the_look_needs_no_internet() -> None:
     sources = [
         ROOT / ".streamlit" / "config.toml",
-        ROOT / "src" / "equitytrace" / "ui" / "theme.py",
+        UI / "theme.py",
+        UI / "motion.py",
     ]
     for path in sources:
         text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
         assert "http" not in text and "@import" not in text and "url(" not in text, path
+    for face in CONFIG["theme"]["fontFaces"]:
+        assert face["url"].startswith("app/static/")
+        font = UI / "static" / face["url"].removeprefix("app/static/")
+        assert font.read_bytes()[:4] == b"wOF2", font
+    assert CONFIG["server"]["enableStaticServing"] is True
+    assert "SIL OPEN FONT LICENSE" in (UI / "static" / "inter-tight-OFL.txt").read_text("utf-8")
+    notices = (UI / "THIRD_PARTY_NOTICES.md").read_text("utf-8")
+    assert "Saurabh Chauhan" in notices and "Permission is hereby granted" in notices
     assert CONFIG["browser"]["gatherUsageStats"] is False
     assert CONFIG["server"]["showEmailPrompt"] is False
 

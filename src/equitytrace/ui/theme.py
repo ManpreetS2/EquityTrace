@@ -91,7 +91,7 @@ _CSS = """
 }
 .st-key-et_body { padding-top: 3.25rem; padding-bottom: 4rem; }
 .st-key-et_body h2 { letter-spacing: -0.01em; line-height: 1.1; padding: 0 0 0.75rem; }
-.st-key-et_body h4 { padding: 0 0 0.25rem; }
+.st-key-et_body h4 { padding: 0 0 0.375rem; }
 .st-key-et_body [data-testid="stElementContainer"]:has(h2):not(:first-child) {
   margin-top: 2.5rem; }
 .et-sr {
@@ -219,7 +219,10 @@ _CSS = """
   position: absolute; top: 50%; translate: -50% -50%; z-index: 2;
 }
 .et-now { background: var(--et-band-ink); }
-.et-later { border: 2px dashed var(--et-band-later); background: var(--et-band); }
+.et-later {
+  border: 2px dashed var(--et-band-muted); background: var(--et-band);
+  box-shadow: 0 0 0 3px var(--et-band); /* keeps the date line clear of the dashes */
+}
 .et-used {
   background: var(--et-band-held);
   box-shadow: 0 0 0 4px var(--et-band), 0 0 0 6px var(--et-band-held);
@@ -250,21 +253,19 @@ _CSS = """
 }
 .et-key span { display: inline-flex; align-items: center; gap: 0.75rem; }
 .et-key i { scale: 0.75; flex: none; }
-/* Many companies: lower rows in a box of their own,
-  with the date and the years always in view. */
-.et-many { max-height: 32rem; overflow-y: auto; padding-top: 0;
-  scrollbar-color: var(--et-band-later) transparent; }
-.et-many .et-lane { height: 1.75rem; }
-.et-many .et-over {
-  position: sticky; top: 0; bottom: auto; height: 0; margin: 0 var(--et-e) 0 var(--et-l);
-  z-index: 4;
+/* Many companies: lower rows that scroll in a box of their own, under the date and above the years.
+   The box is a little wider, so that its scrollbar stands beside the rows and not on them. */
+.et-many { container-type: inline-size; }
+.et-scroll {
+  max-height: 32rem; overflow-y: auto; margin-right: -1rem;
+  scrollbar-color: var(--et-band-later) transparent; scrollbar-width: thin;
 }
-.et-many .et-ptr { height: 32rem; }
-.et-many [role="list"] { padding-top: 2.25rem; }
-.et-many .et-years { position: sticky; bottom: 0; background: var(--et-band); z-index: 5; }
+.et-many .et-lane { height: 1.75rem; width: 100cqw; }
+.et-scroll:focus-visible { outline: 3px solid var(--et-hot); outline-offset: 2px; }
 
 /* ---- dragging the date */
-.st-key-et_motion, [data-testid="stLayoutWrapper"]:has(> .st-key-et_motion) {
+.st-key-et_motion, [data-testid="stLayoutWrapper"]:has(> .st-key-et_motion),
+.st-key-et_top, [data-testid="stLayoutWrapper"]:has(> .st-key-et_top) {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
 }
 [data-et-live] :is(.et-line, .et-plot) { touch-action: pan-y; cursor: ew-resize; }
@@ -331,19 +332,18 @@ dl.et-figures.et-figures, .et-figures.et-figures * { margin: 0; padding: 0; }
 .et-plot div i { position: absolute; inset: 0; mask-size: 100% 100%; mask-repeat: no-repeat; }
 .et-plot div .et-strat { background: var(--et-s); mask-image: var(--et-one); }
 .et-plot div .et-bench { background: var(--et-b); mask-image: var(--et-two); }
-.et-grid { position: absolute; left: 0; right: 0; border-top: 1px solid var(--et-h, var(--et-hair)); }
+.et-grid {
+  position: absolute; left: 0; right: 0; border-top: 1px solid var(--et-h, var(--et-hair));
+}
 .et-grid.et-zero { border-color: var(--et-z, var(--et-zero)); }
 .et-plot s {
-  position: absolute; text-decoration: none; font-weight: 700; font-size: 0.875rem;
+  position: absolute; top: var(--y); transform: translate(var(--x), -50%); text-decoration: none;
+  font-weight: 700; font-size: 0.875rem;
   line-height: 1;
   padding: 0.3125rem; white-space: nowrap; background: var(--et-under, var(--et-page));
 }
 .et-plot s.et-strat { color: var(--et-s); }
 .et-plot s.et-bench { color: var(--et-bt, var(--et-bench-ink)); }
-.et-plot s.et-above { transform: translate(12px, calc(-100% - 10px)); }
-.et-plot s.et-below { transform: translate(12px, 10px); }
-.et-plot s.et-left.et-above { transform: translate(calc(-100% - 12px), calc(-100% - 10px)); }
-.et-plot s.et-left.et-below { transform: translate(calc(-100% - 12px), 10px); }
 .et-plot u {
   position: absolute; right: 100%; margin-right: 0.625rem; transform: translateY(-50%);
   font-size: 0.8125rem; text-decoration: none; white-space: nowrap;
@@ -380,6 +380,9 @@ dl.et-figures.et-figures, .et-figures.et-figures * { margin: 0; padding: 0; }
 .st-key-et_body [class*="st-key-et_card_"] {
   border-top: 4px solid var(--et-heavy); padding: 1rem 0 1.5rem; gap: 0.5rem;
 }
+.st-key-et_body [class*="st-key-et_card_"] [data-testid="stMarkdownContainer"]:has(h4) {
+  margin-bottom: 0;
+}
 .st-key-et_body [data-testid="stMetric"] { border-top: 1px solid var(--et-hair);
   padding-top: 0.75rem; }
 .st-key-et_body [data-testid="stMetricValue"] { letter-spacing: -0.02em; line-height: 1.15; }
@@ -388,6 +391,21 @@ dl.et-figures.et-figures, .et-figures.et-figures * { margin: 0; padding: 0; }
 }
 .st-key-et_body [data-testid="stExpander"] summary { padding-inline: 0; font-weight: 600; }
 .st-key-et_body [data-testid="stExpanderDetails"] { padding-inline: 0; }
+
+.et-terms {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.25rem 1rem;
+}
+dl.et-terms.et-terms, .et-terms.et-terms * { margin: 0; padding: 0; }
+.et-terms.et-terms > div { border-top: 1px solid var(--et-hair); padding-top: 0.75rem; }
+.et-terms dt { font-weight: 600; }
+.et-terms dd { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; }
+.et-terms small { display: block; font-size: 0.875rem; color: var(--et-muted); }
+.st-key-et_limits ul { columns: 2; column-gap: 2.75rem; margin: 0; padding: 0; }
+.st-key-et_limits li {
+  break-inside: avoid; margin: 0 0 0.375rem 1.25rem; padding: 0; font-size: 0.9375rem;
+}
+.st-key-et_limits { margin-bottom: 1rem; }
+.st-key-et_body .st-key-et_runline { margin-top: 1rem; align-items: center; }
 
 /* ---- press feedback */
 .stApp:has(.et-moves) button:not(:disabled) {
@@ -403,6 +421,8 @@ dl.et-figures.et-figures, .et-figures.et-figures * { margin: 0; padding: 0; }
   }
 }
 @media (max-width: 700px) {
+  .st-key-et_limits ul { columns: 1; }
+  .st-key-et_body [data-testid="stHorizontalBlock"]:has([class*="st-key-et_card_"]) { gap: 1rem; }
   .st-key-et_bar { gap: 1.25rem; }
   .st-key-et_hero > [data-testid="stLayoutWrapper"] [data-testid="stHorizontalBlock"],
   .st-key-et_hero [data-testid="stHorizontalBlock"]:has(h1) { gap: 1.25rem; }
@@ -415,6 +435,27 @@ dl.et-figures.et-figures, .et-figures.et-figures * { margin: 0; padding: 0; }
   .et-track { grid-column: 1 / -1; height: 1.625rem; }
   .et-chart { padding-left: 2.75rem; }
   .et-figures { gap: 1.25rem; }
+  .et-plot s { top: var(--ny); transform: translate(var(--nx), -50%); }
+  /* The six steps: one row to tap for each. The button covers its row. */
+  .st-key-et_steps, .st-key-et_steps [data-testid="stHorizontalBlock"] { gap: 0; }
+  .st-key-et_steps [class*="st-key-et_card_"] {
+    position: relative; min-height: 3.25rem; padding: 0; justify-content: center;
+    border-top: 1px solid var(--et-hair);
+  }
+  .st-key-et_steps [data-testid="stElementContainer"]:has(> .stMarkdown p) { display: none; }
+  .st-key-et_steps h4 { padding: 0; font-size: 1rem; line-height: 3.25rem; }
+  .st-key-et_steps [data-testid="stElementContainer"]:has(.stButton) {
+    position: absolute; inset: 0; width: auto;
+  }
+  .st-key-et_steps [data-testid="stElementContainer"]:has(.stButton) * { width: 100%; }
+  .st-key-et_steps .stButton button { height: 3.25rem; }
+  .st-key-et_steps .stButton button {
+    border: 0; background: none; padding: 0; color: var(--et-accent);
+  }
+  .st-key-et_steps .stButton button :is(div, span) { justify-content: flex-end; text-align: right; }
+  .st-key-et_steps .stButton button p { text-align: right; font-size: 0.9375rem; }
+  .st-key-et_day { gap: 0.625rem; }
+  .et-hint { font-size: 0.875rem; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .stApp *, .stApp *::before, .stApp *::after { transition: none !important;
@@ -434,6 +475,12 @@ def apply_theme() -> None:
     # --et-r is the corner radius (baseRadius in config.toml), --et-g the margin of the page.
     names = f".stApp{{{_NAMES}{_SHAPE}--et-r:4px;--et-g:max(5vw,18px);{times}}}"
     st.html(f"<style>{names}{_CSS}</style>")
+
+
+def muted_text() -> str:
+    """The quiet text colour as a value, for charts, which cannot read the names above."""
+    theme = getattr(getattr(st, "context", None), "theme", None)
+    return LOOK["muted"][1 if getattr(theme, "type", None) == "dark" else 0]
 
 
 def wordmark() -> None:

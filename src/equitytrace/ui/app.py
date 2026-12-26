@@ -10,6 +10,7 @@ from __future__ import annotations
 import streamlit as st
 
 from equitytrace.ui.components import NAV, SCREENS, synthetic_note
+from equitytrace.ui.motion import start_at_top
 from equitytrace.ui.screens import (
     decisions,
     explorer,
@@ -65,6 +66,7 @@ def main() -> None:
             "Local offline demo. A research tool: not a trading application and not investment "
             "advice."
         )
+        start_at_top(SCREENS.index(st.session_state["screen"]))
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ from equitytrace.ui.components import (
     with_code,
 )
 from equitytrace.ui.dateline import date_line, filings_sentence
-from equitytrace.ui.markup import show
+from equitytrace.ui.markup import fmt_day, show
 from equitytrace.ui.state import company_filings, company_name, lanes_at
 
 DEFAULT_ASOF = date(2024, 3, 20)
@@ -119,7 +119,7 @@ def _public_panel(ticker: str, day: date, as_of: datetime, filings: Sequence[Fil
     public = [f for f in filings if f.public_at_as_of]
     later = [f for f in filings if not f.public_at_as_of]
     lines = [
-        f"**On {day.isoformat()}, {len(public)} of {ticker}'s {len(filings)} filings "
+        f"**On {fmt_day(day)}, {len(public)} of {ticker}'s {len(filings)} filings "
         "were public.** The statements and measures below use only those."
     ]
     if public:
@@ -161,9 +161,7 @@ def render(service: DemoService, top: DeltaGenerator) -> None:
     shown = chosen if chosen in by_ticker else next(iter(by_ticker))
     moment = decision_time(st.session_state["ex_asof"])
     lanes = lanes_at(company_filings(service, [shown]), moment)
-    title, rest = filings_sentence(lanes, moment)
-    name = company_name(by_ticker[shown].issuer_name)
-    title = title.replace("of these", f"of {name}'s").replace("the one filing here", "its filing")
+    title, rest = filings_sentence(lanes, moment, company_name(by_ticker[shown].issuer_name))
     with hero(top, title, rest), st.container(key="et_pick"):
         left, right = st.columns([1.5, 1])
         with left:
@@ -401,7 +399,7 @@ def _filings(filings: Sequence[FilingRow], day: date) -> None:
         st.caption("No filings are stored for this company.")
         return
     text_table(
-        ["Form", "Period ended", "Public since", f"Public on {day.isoformat()}?"],
+        ["Form", "Period ended", "Public since", f"Public on {fmt_day(day)}?"],
         [
             [
                 f.form,
@@ -436,7 +434,7 @@ def _cross_section(
     singles = [s.ticker for s in securities if s.securities_for_issuer == 1 or s.is_primary]
     ranked = service.ranking_at(singles, factor, as_of)
     st.markdown(
-        f"{with_code(factor)} on {day.isoformat()}. Each company uses its own newest public "
+        f"{with_code(factor)} on {fmt_day(day)}. Each company uses its own newest public "
         "annual report, exactly as the backtest does."
     )
     placed = [(r.rank, r.ticker, r.result) for r in ranked if r.result is not None]
@@ -509,7 +507,7 @@ def _comparison(service: DemoService, ticker: str) -> None:
     else:
         st.info("No line became public between the two dates.", icon=":material/info:")
     text_table(
-        [f"{ticker}, FY{year}", f"On {day_a.isoformat()}", f"On {day_b.isoformat()}"],
+        [f"{ticker}, FY{year}", f"On {fmt_day(day_a)}", f"On {fmt_day(day_b)}"],
         [[plain(name), _value_text(a), _value_text(b)] for name, a, b in lines],
         figures=2,
     )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import streamlit as st
@@ -14,7 +14,6 @@ from equitytrace.demo.service import DemoService, FilingRow
 from equitytrace.demo.views import (
     DecisionDetail,
     decision_detail,
-    decision_vs_effective_text,
     equity_rows,
 )
 from equitytrace.portfolio.models import BacktestResult, RebalanceRecord, RebalanceStatus
@@ -44,7 +43,7 @@ from equitytrace.ui.dateline import (
     so_far,
     so_far_figures,
 )
-from equitytrace.ui.markup import fmt_day, show
+from equitytrace.ui.markup import esc, fmt_day, show
 from equitytrace.ui.motion import mount
 from equitytrace.ui.picks import digits_apart, picks_of, run_lanes
 from equitytrace.ui.state import (
@@ -164,7 +163,6 @@ def render(service: DemoService, top: DeltaGenerator) -> None:
             ]
         )
     _run_line(result)
-    _audit(result)
 
 
 def _headline(lanes: Sequence[Lane], at: datetime) -> tuple[str, str]:
@@ -181,9 +179,17 @@ def saved_curve(result: BacktestResult) -> tuple[list[CurvePoint], ResultChart |
 
 
 def _run_line(result: BacktestResult) -> None:
-    with st.container(horizontal=True, vertical_alignment="center"):
+    """Status, audit and ID of the run on one line."""
+    with st.container(key="et_runline", horizontal=True, vertical_alignment="center"):
         status_badge(result.status.value)
+        if result.audit is not None and result.audit.passed:
+            st.markdown("Run-level audit: passed", width="content")
         id_field("Run ID", result.run_id, key="insp_run_id")
+    if result.audit is not None and not result.audit.passed:
+        st.error(
+            f"Run-level audit: FAILED — {escape_markdown('; '.join(result.audit.failures))}",
+            icon=":material/error:",
+        )
 
 
 def _picks(service: DemoService, detail: DecisionDetail, companies: list[CompanyFilings]) -> None:
@@ -358,11 +364,26 @@ def _trade(row: dict[str, Any]) -> str:
 
 
 # ------------------------------------------------------------- the rebalance
+def _later(gap: timedelta) -> str:
+    """``1 day later``, ``3 days later``, ``1 day 2 h later``."""
+    minutes = round(gap.total_seconds() / 60)
+    days, hours, rest = minutes // 1440, minutes % 1440 // 60, minutes % 60
+    parts = [f"{days} {'day' if days == 1 else 'days'}"] if days else []
+    parts += [f"{hours} h"] if hours else []
+    parts += [f"{rest} min"] if rest or not parts else []
+    return f"{' '.join(parts)} later"
+
+
 def _timing(rebalance: RebalanceRecord) -> None:
-    st.info(
-        "**Decision time and effective time are different events.** "
-        + decision_vs_effective_text(rebalance),
-        icon=":material/schedule:",
+    decided, effective = rebalance.decision_at, rebalance.target_effective_at
+    st.markdown(
+        f"Decided on **{fmt_day(decided)}**, using only what was public by then. The new weights "
+        f"take effect on **{fmt_day(effective)}**, {_later(effective - decided)}. Weight changes "
+        "are modelled transitions, not broker fills."
+    )
+    st.caption(
+        f"Exact times: decided {fmt_dt(decided)}, in effect {fmt_dt(effective)}. Decision time "
+        "and effective time are different events."
     )
 
 
@@ -371,13 +392,19 @@ def _totals(rebalance: RebalanceRecord) -> None:
     cost_digits = digits_apart((cost,), 6, most=12)
     nav_digits = digits_apart((before, after), 6, most=12)
     cells = (
-        ("Gross turnover", f"{rebalance.gross_turnover:.4f}"),
-        ("Cost (NAV units)", f"{cost:.{cost_digits}f}"),
-        ("NAV before cost", f"{before:.{nav_digits}f}"),
-        ("NAV after cost", f"{after:.{nav_digits}f}"),
+        ("Share of the portfolio traded", f"{rebalance.gross_turnover:.4f}", "Gross turnover"),
+        ("Trading cost", f"{cost:.{cost_digits}f}", "Cost, in NAV units"),
+        ("Value before cost", f"{before:.{nav_digits}f}", "NAV before cost"),
+        ("Value after cost", f"{after:.{nav_digits}f}", "NAV after cost"),
     )
-    for column, (label, text) in zip(st.columns(4), cells, strict=True):
-        column.metric(label, text)
+    show(
+        '<dl class="et-terms">'
+        + "".join(
+            f"<div><dt>{esc(label)}</dt><dd>{esc(text)}</dd><small>{esc(term)}</small></div>"
+            for label, text, term in cells
+        )
+        + "</dl>"
+    )
 
 
 def _raw(detail: DecisionDetail) -> None:
@@ -387,12 +414,3 @@ def _raw(detail: DecisionDetail) -> None:
         for symbol, provenance in detail.provenance.items():
             st.markdown(f"**Raw signal provenance for {symbol}**")
             st.json(provenance, expanded=1)
-
-
-def _audit(result: BacktestResult) -> None:
-    if result.audit is None:
-        return
-    st.caption(
-        "Run-level audit: "
-        + ("passed" if result.audit.passed else "FAILED — " + "; ".join(result.audit.failures))
-    )

@@ -25,18 +25,33 @@ const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 const $ = (node, css) => node.querySelector(css);
 const $$ = (node, css) => [...node.querySelectorAll(css)];
 
-export default function ({ data, parentElement, setTriggerValue }) {
-  const me = (parentElement.__et ??= start(parentElement));
-  me.send = (day) => setTriggerValue("day", day);
-  me.update(data);
-  return () => setTimeout(() => {
-    if (!parentElement.isConnected) { me.stop(); delete parentElement.__et; }
-  });
+const BOX = ".st-key-et_linebox", PAGE = '[data-testid="stMainBlockContainer"]';
+
+export default function ({ data, parentElement: host, setTriggerValue }) {
+  let gone = false, tries = 0;
+  const begin = () => {
+    if (gone) return;
+    // Streamlit may call this just before it places the element on the page.
+    if (!host.closest(BOX) || !host.closest(PAGE)) {
+      if (tries++ < 120) requestAnimationFrame(begin);
+      return;
+    }
+    const me = (host.__et ??= start(host));
+    me.send = (day) => setTriggerValue("day", day);
+    me.update(data);
+  };
+  begin();
+  return () => {
+    gone = true;
+    setTimeout(() => {
+      if (!host.isConnected && host.__et) { host.__et.stop(); delete host.__et; }
+    });
+  };
 }
 
 function start(host) {
-  const box = host.closest(".st-key-et_linebox");
-  const page = host.closest('[data-testid="stMainBlockContainer"]');
+  const box = host.closest(BOX);
+  const page = host.closest(PAGE);
   const off = new AbortController();
   const seen = new WeakSet();
   const last = {};        // what each part showed last, so that it can move on from there
@@ -44,6 +59,7 @@ function start(host) {
   let day = 0;            // the day on screen
   let waiting = null;     // a day sent to Python that has not come back yet
   let timer = 0;
+  let scrolled = 0;
 
   const slide = document.createElement("div");
   slide.className = "et-slide";
@@ -78,7 +94,8 @@ function start(host) {
     requestAnimationFrame(frame);
   };
 
-  // ---- the parts of the page that show a day
+  // ---- the parts of the page that show a day; the chart and the figures may stand further down
+  const find = (part) => $$(part === parts.line ? box : page, part.css);
   const pointer = (area, now, part) => {
     const line = $(area, ".et-ptr"), flag = $(line, "b");
     const was = last[part];
@@ -104,7 +121,8 @@ function start(host) {
         const used = new Set(now.used), held = new Set(now.held);
         for (const mark of $$(node, ".et-track i")) {
           const open = +mark.dataset.from <= i;
-          const css = (open ? "et-now" : "et-later") + (used.has(mark.dataset.id) ? " et-used" : "");
+          const behind = used.has(mark.dataset.id) ? " et-used" : "";
+          const css = (open ? "et-now" : "et-later") + behind;
           if (mark.className !== css) mark.className = css;
         }
         for (const lane of $$(node, ".et-lane")) {
@@ -126,10 +144,10 @@ function start(host) {
           move(solid, [{ clipPath: cut(was.s) }, { clipPath: cut(now.s) }], "chart");
         }
         $$(node, "s").forEach((tag, n) => {
-          const [css, top] = now.tags[n];
-          tag.className = css;
           tag.style.left = now.s + "%";
-          tag.style.top = top + "%";
+          for (const [name, value] of Object.entries(now.tags[n])) {
+            tag.style.setProperty(name, value);
+          }
         });
         pointer(node, now, "chart");
       },
@@ -159,7 +177,7 @@ function start(host) {
   const show = (i) => {
     day = i;
     for (const part of Object.values(parts)) {
-      for (const node of $$(page, part.css)) part.paint(node, i, false);
+      for (const node of find(part)) part.paint(node, i, false);
     }
     words(i);
     label();
@@ -170,14 +188,20 @@ function start(host) {
     slide.setAttribute("aria-valuenow", day);
     slide.setAttribute("aria-valuetext", data.say[day]);
   };
+  const keepPlace = (line) => { // a long list stays scrolled to where it was
+    const list = $(line, ".et-scroll");
+    if (list) list.scrollTop = scrolled;
+  };
   // Python has drawn something again: move on from what was there, or keep a newer choice.
   const drawn = () => {
+    if (!host.isConnected) { me.stop(); delete host.__et; return; }
     if (!data) return;
     let any = false;
     for (const part of Object.values(parts)) {
-      for (const node of $$(page, part.css)) {
+      for (const node of find(part)) {
         if (seen.has(node)) continue;
         seen.add(node);
+        if (part === parts.line) keepPlace(node);
         any = true;
         const theirs = +node.dataset.day;
         if (waiting === null && !drag) day = theirs;
@@ -189,7 +213,7 @@ function start(host) {
     if (any) label();
   };
   const watch = new MutationObserver(drawn);
-  if (page) watch.observe(page, { childList: true, subtree: true });
+  watch.observe(page, { childList: true, subtree: true });
 
   // ---- choosing a day on the line itself
   let drag = null;
@@ -216,9 +240,13 @@ function start(host) {
   const on = (node, type, run, more) =>
     node.addEventListener(type, run, { signal: off.signal, ...more });
   if (box) {
+    on(box, "scroll", (e) => {
+      if (e.target.matches(".et-scroll")) scrolled = e.target.scrollTop;
+    }, { capture: true });
     on(box, "pointerdown", (e) => {
       const area = axis()?.getBoundingClientRect();
       if (!data?.drag || !area || e.button || !e.target.closest(".et-line, .et-plot")) return;
+      if (e.target.matches(".et-scroll")) return; // its scrollbar
       if (e.clientX < area.left - 60 || e.clientX > area.right + 60) return;
       drag = { x: e.clientX, y: e.clientY, from: day, moving: e.pointerType === "mouse" };
       if (drag.moving) { e.preventDefault(); grab(e); to(nearest(e.clientX)); }
@@ -289,7 +317,8 @@ function start(host) {
       note.hidden = false;
       note.style.left = x + "%";
       note.classList.toggle("et-left", x > 60);
-      text.textContent = `${when}\nStrategy ${own}` + (other === null ? "" : `\nBenchmark ${other}`);
+      const second = other === null ? "" : `\nBenchmark ${other}`;
+      text.textContent = `${when}\nStrategy ${own}${second}`;
     };
     const hide = () => { note.hidden = true; at = -1; };
     on(plot, "pointermove", (e) => {
@@ -334,13 +363,43 @@ function start(host) {
 """
 
 
-def _component() -> Callable[..., Any] | None:
+# A new screen starts at its top, with its name in view in the menu. Nothing here is animated.
+_TOP_JS = """
+export default function ({ data }) {
+  const menu = document.querySelector('.st-key-screen [role="radiogroup"]');
+  const word = menu?.querySelectorAll('[data-testid="stRadioOption"]')[data.place];
+  if (!word || menu.__screen === data.place) return;
+  const first = menu.__screen === undefined;
+  menu.__screen = data.place;
+  const a = word.getBoundingClientRect(), b = menu.getBoundingClientRect();
+  menu.scrollLeft += a.left + a.width / 2 - b.left - b.width / 2;
+  if (first) return;
+  const top = () => document.querySelector('[data-testid="stMain"]')?.scrollTo(0, 0);
+  // Again while the new screen is still being filled in.
+  for (const wait of [0, 60, 200]) setTimeout(top, wait);
+}
+"""
+
+
+def _on_page(name: str, script: str) -> Callable[..., Any] | None:
     """The Streamlit call that runs a script on the page itself, or None in an older Streamlit."""
     try:
         from streamlit.components.v2 import component
     except ImportError:
         return None
-    return component("equitytrace_motion", js=_JS, isolate_styles=False)
+    return component(name, js=script, isolate_styles=False)
+
+
+def _component() -> Callable[..., Any] | None:
+    return _on_page("equitytrace_motion", _JS)
+
+
+def start_at_top(place: int) -> None:
+    """Show a newly opened screen from its top. ``place`` is its position in the menu."""
+    run = _on_page("equitytrace_top", _TOP_JS)
+    if run is not None:
+        with st.container(key="et_top"):
+            run(key="et_top_script", data={"place": place})
 
 
 def can_drag() -> bool:
