@@ -5,16 +5,17 @@ from __future__ import annotations
 import hashlib
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.service import DemoService, strategy_pretty_json
 from equitytrace.portfolio.models import BacktestResult
 from equitytrace.strategy.models import ResearchStrategy
 from equitytrace.ui.components import (
-    goto_button,
+    hero,
     hypothetical_notice,
     id_field,
     limitations_list,
-    page_header,
+    not_prepared,
     status_label,
 )
 from equitytrace.ui.state import pick_run
@@ -44,17 +45,16 @@ def strategy_json_for(result: BacktestResult) -> str:
     return strategy_pretty_json(strategy)
 
 
-def render(service: DemoService) -> None:
-    page_header(
-        "Reports & exports",
-        "Download a saved run as a report or as data.",
-    )
-    hypothetical_notice()
+def render(service: DemoService, top: DeltaGenerator) -> None:
+    title = "Take the evidence with you."
+    lead = "Download a saved run as a report or as data."
     if not service.status().prepared:
-        st.info("Load the synthetic demo on the *Overview* screen first.")
-        goto_button("Go to Overview", "Overview", key="exp_goto_overview", primary=True)
+        not_prepared(top, title, lead, key="exp_goto_overview")
+        hypothetical_notice()
         return
-    result = pick_run(service, key="exports")
+    with hero(top, title, lead):
+        result = pick_run(service, key="exports")
+    hypothetical_notice()
     if result is None:
         return
     id_field("Run ID", result.run_id, key="exp_run_id")
@@ -89,7 +89,7 @@ def render(service: DemoService) -> None:
         ),
         "strategy": (
             "Strategy to run again",
-            "The rule on its own. Paste it into the Strategy builder to load it. The run does "
+            "The rule on its own. Paste it into the Strategy screen to load it. The run does "
             "not store the original name, so the file carries a new one.",
             strategy_json_for(result),
             "strategy.json",
@@ -99,11 +99,11 @@ def render(service: DemoService) -> None:
     entries = list(files.items())
     for start in range(0, len(entries), 2):
         for column, (key, (title, use, content, suffix, mime)) in zip(
-            st.columns(2), entries[start : start + 2], strict=True
+            st.columns(2, gap="large"), entries[start : start + 2], strict=True
         ):
             data = content.encode("utf-8")
-            with column, st.container(border=True, height="stretch"):
-                st.markdown(f"**{title}**")
+            with column, st.container(key=f"et_card_{key}"):
+                st.markdown(f"#### {title}")
                 st.markdown(use)
                 st.download_button(
                     f"Download {suffix}",
@@ -121,5 +121,5 @@ def render(service: DemoService) -> None:
             "runs of the same strategy have different run IDs and timestamps, so their "
             "result.json files differ even though the economic fingerprint matches."
         )
-    st.subheader("What every export carries", anchor=False)
+    st.header("What every export carries", anchor=False)
     limitations_list()

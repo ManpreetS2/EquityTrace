@@ -1,4 +1,6 @@
-# Look of the local demo. Uses only fonts that ship with Streamlit, so it works offline.
+# Look of the local demo: everything Streamlit draws itself. The colours EquityTrace draws are in
+# src/equitytrace/ui/theme.py (LOOK). To change the look, change these two places and the font files.
+# The fonts are served from src/equitytrace/ui/static, so the demo works offline.
 # Contrast of these colours is checked in tests/test_demo_theme.py (WCAG AA).
 
 [browser]
@@ -6,6 +8,7 @@ gatherUsageStats = false
 
 [server]
 showEmailPrompt = false
+enableStaticServing = true
 
 # Also hides Streamlit's own "install skills" pop-up, which covers the navigation.
 [logger]
@@ -15,63 +18,75 @@ hideWelcomeMessage = true
 toolbarMode = "minimal"
 
 [theme]
-font = "sans-serif"
-headingFont = "serif"
+font = "Inter Tight, sans-serif"
+headingFont = "Inter Tight, sans-serif"
 codeFont = "monospace"
 baseFontSize = 16
-headingFontSizes = ["2.125rem", "1.625rem", "1.25rem", "1.125rem", "1rem", "0.875rem"]
-headingFontWeights = [600, 600, 600, 600, 600, 600]
-metricValueFontSize = "1.5rem"
-metricValueFontWeight = 600
+headingFontSizes = ["2.75rem", "2rem", "1.5rem", "1.25rem", "1.0625rem", "1rem"]
+headingFontWeights = [700, 700, 700, 700, 700, 700]
+metricValueFontSize = "2.25rem"
+metricValueFontWeight = 700
 codeFontSize = "0.8125rem"
-baseRadius = "0.375rem"
-buttonRadius = "0.375rem"
+baseRadius = "4px"
+buttonRadius = "4px"
 showWidgetBorder = true
 
+[[theme.fontFaces]]
+family = "Inter Tight"
+url = "app/static/inter-tight-latin-wght-normal.woff2"
+weight = "100 900"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "Inter Tight"
+url = "app/static/inter-tight-latin-ext-wght-normal.woff2"
+weight = "100 900"
+unicodeRange = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+
 [theme.light]
-primaryColor = "#17607A"
+primaryColor = "#00463C"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F2F5F6"
-textColor = "#1B2730"
-linkColor = "#17607A"
-borderColor = "#D5DDE1"
-codeTextColor = "#2F4654"
-codeBackgroundColor = "#F2F5F6"
-dataframeBorderColor = "#E1E7EA"
-dataframeHeaderBackgroundColor = "#F2F5F6"
-dataframeHeaderTextColor = "#465761"
-greenTextColor = "#1B6341"
-greenBackgroundColor = "#E7F3EC"
-yellowTextColor = "#73500B"
-yellowBackgroundColor = "#FBF3DD"
-redTextColor = "#A02C2C"
-redBackgroundColor = "#FBEAEA"
-blueTextColor = "#1C5670"
-blueBackgroundColor = "#E8F1F5"
-grayTextColor = "#55656F"
-grayBackgroundColor = "#EDF1F3"
-chartCategoricalColors = ["#17607A", "#C07A1E", "#5B7F4B", "#8A5A83", "#4F6FB0", "#A8543F", "#6E7B83", "#2E9488"]
+secondaryBackgroundColor = "#F1F6F4"
+textColor = "#0B2622"
+linkColor = "#00705F"
+borderColor = "#C9D6D2"
+codeTextColor = "#1F4A42"
+codeBackgroundColor = "#F1F6F4"
+dataframeBorderColor = "#DFE7E4"
+dataframeHeaderBackgroundColor = "#F1F6F4"
+dataframeHeaderTextColor = "#3F554F"
+greenTextColor = "#00463C"
+greenBackgroundColor = "#E6F5C8"
+yellowTextColor = "#5E4300"
+yellowBackgroundColor = "#FFF0CC"
+redTextColor = "#9E2A17"
+redBackgroundColor = "#FFE7E2"
+blueTextColor = "#1F4A42"
+blueBackgroundColor = "#F1F6F4"
+grayTextColor = "#4A5E59"
+grayBackgroundColor = "#EAF0EE"
+chartCategoricalColors = ["#00463C", "#7D918B", "#00705F", "#C23A24", "#5F7A1F", "#8A5A00", "#3F6E8C", "#7A4E7E"]
 
 [theme.dark]
-primaryColor = "#2B7F9C"
-backgroundColor = "#11181D"
-secondaryBackgroundColor = "#1B252C"
-textColor = "#E3E9EC"
-linkColor = "#7CC0D8"
-borderColor = "#33424C"
-codeTextColor = "#C5D3DA"
-codeBackgroundColor = "#1B252C"
-dataframeBorderColor = "#2A3740"
-dataframeHeaderBackgroundColor = "#1B252C"
-dataframeHeaderTextColor = "#B4C2CA"
-greenTextColor = "#8FD0AC"
-greenBackgroundColor = "#17322A"
-yellowTextColor = "#E8C77A"
-yellowBackgroundColor = "#33290F"
-redTextColor = "#F0A3A0"
-redBackgroundColor = "#3B1D1E"
-blueTextColor = "#9CCDE0"
-blueBackgroundColor = "#17303B"
-grayTextColor = "#A9B7BF"
-grayBackgroundColor = "#253038"
-chartCategoricalColors = ["#58AECB", "#E0A24F", "#8DB77A", "#C295BB", "#8BA6E0", "#DD8D77", "#A5B2BA", "#5CC4B7"]
+primaryColor = "#007A67"
+backgroundColor = "#0C1513"
+secondaryBackgroundColor = "#16221F"
+textColor = "#E8F0ED"
+linkColor = "#8FD9C4"
+borderColor = "#3A4B46"
+codeTextColor = "#C9DCD6"
+codeBackgroundColor = "#16221F"
+dataframeBorderColor = "#2A3834"
+dataframeHeaderBackgroundColor = "#16221F"
+dataframeHeaderTextColor = "#B3C4BF"
+greenTextColor = "#E6F5C8"
+greenBackgroundColor = "#21361F"
+yellowTextColor = "#F3D48A"
+yellowBackgroundColor = "#382C0E"
+redTextColor = "#FFAA9B"
+redBackgroundColor = "#421C15"
+blueTextColor = "#C9DCD6"
+blueBackgroundColor = "#16221F"
+grayTextColor = "#A9BAB5"
+grayBackgroundColor = "#22302C"
+chartCategoricalColors = ["#E6F5C8", "#8A9C97", "#8FD9C4", "#FF8F7C", "#B9CF7A", "#E3B45C", "#8FBBD6", "#CFA3D3"]

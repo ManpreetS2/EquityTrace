@@ -7,24 +7,53 @@ from datetime import datetime
 from typing import Any
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.explain import explain_reason
 from equitytrace.demo.service import DemoService, FilingRow
-from equitytrace.demo.views import DecisionDetail, decision_detail, decision_vs_effective_text
+from equitytrace.demo.views import (
+    DecisionDetail,
+    decision_detail,
+    decision_vs_effective_text,
+    equity_rows,
+)
 from equitytrace.portfolio.models import BacktestResult, RebalanceRecord, RebalanceStatus
 from equitytrace.ui.components import (
+    day_control,
+    escape_markdown,
     fmt_dt,
-    goto_button,
+    hero,
     id_field,
-    page_header,
+    not_prepared,
     plain,
     status_badge,
     status_message,
     table,
     with_code,
 )
-from equitytrace.ui.screens.results import digits_apart
-from equitytrace.ui.state import pick_run
+from equitytrace.ui.dateline import (
+    CurvePoint,
+    Lane,
+    ResultChart,
+    curve_points,
+    date_line,
+    figure_cells,
+    filings_sentence,
+    line_days,
+    pick_cards,
+    so_far,
+    so_far_figures,
+)
+from equitytrace.ui.markup import fmt_day, show
+from equitytrace.ui.motion import mount
+from equitytrace.ui.picks import digits_apart, picks_of, run_lanes
+from equitytrace.ui.state import (
+    CompanyFilings,
+    company_filings,
+    decision_index,
+    has_result,
+    pick_run,
+)
 
 # Factor inputs that are not statement lines. Anything unknown is shown by its code name.
 _INPUT_WORDS = {
@@ -46,22 +75,28 @@ _INPUT_WORDS = {
 }
 
 
-def render(service: DemoService) -> None:
-    page_header(
-        "Inspect decisions",
-        "Why each name was chosen at each rebalance, and the filings behind it.",
-    )
+def render(service: DemoService, top: DeltaGenerator) -> None:
     if not service.status().prepared:
-        st.info("Load the synthetic demo on the *Overview* screen first.")
-        goto_button("Go to Overview", "Overview", key="insp_goto_overview", primary=True)
+        not_prepared(
+            top,
+            "What was public when it decided?",
+            "Every decision of a saved run, and the filings behind it.",
+            key="insp_goto_overview",
+        )
         return
-    result = pick_run(service, key="inspect")
+    main, foot = top.container(), top.container()
+    with foot:
+        result = pick_run(service, key="inspect")
     if result is None:
+        hero(
+            main,
+            "What was public when it decided?",
+            "Every decision of a saved run, and the filings behind it.",
+        )
         return
-    with st.container(horizontal=True, vertical_alignment="center"):
-        status_badge(result.status.value)
-        id_field("Run ID", result.run_id, key="insp_run_id")
     if not result.rebalances:
+        hero(main, "This run made no decisions.", "It stopped before the first one.")
+        _run_line(result)
         status_message(
             "unavailable",
             f"This run has no rebalance records (status {plain(result.status.value)}, reason: "
@@ -70,39 +105,133 @@ def render(service: DemoService) -> None:
         )
         return
 
-    labels = [
-        f"#{i + 1} · decided {fmt_dt(r.decision_at)} · {plain(r.status.value)}"
-        for i, r in enumerate(result.rebalances)
-    ]
-    index = st.selectbox(
-        "Rebalance", range(len(labels)), format_func=lambda i: labels[i], key="insp_idx"
-    )
-    rebalance = result.rebalances[index]
+    companies = company_filings(service, result.universe or result.request.tickers)
+    index = decision_index(result, companies)
+    days = [record.decision_at for record in result.rebalances]
+    rebalance, decided_at = result.rebalances[index], days[index]
+    detail = decision_detail(rebalance)
+    by_day = run_lanes(result, companies)
+    heads = [_headline(lanes, at) for lanes, at in zip(by_day, days, strict=True)]
+    with hero(main, *heads[index]):
+        day_control(days, "insp_idx")
+    points, chart = saved_curve(result)
+    with main, st.container(key="et_linebox"):
+        show(date_line(by_day[index], days, index))
+        mount(
+            key="insp_idx",
+            index=index,
+            heads=heads,
+            say=[title for title, _ in heads],
+            line=line_days(by_day, days),
+            chart=None if chart is None else [chart.day(at) for at in days],
+            points=None if chart is None else chart.readings(),
+            figures=[
+                None if now is None else [(text, bad) for text, _, bad in figure_cells(now)]
+                for now in (so_far(points, at) for at in days)
+            ],
+        )
 
-    if rebalance.status is not RebalanceStatus.SUCCESS:
+    if rebalance.status is RebalanceStatus.SUCCESS:
+        _picks(service, detail, companies)
+    else:
+        st.subheader("No new picks on this day", anchor=False)
         status_message(
             rebalance.status.value,
             f"This rebalance was **{plain(rebalance.status.value).lower()}**: "
             f"{with_code(rebalance.reason)}. {explain_reason(rebalance.reason)}\n\n"
             "The portfolio kept its prior weights and no costs were charged.",
         )
-        _timing(rebalance)
-        _totals(rebalance)
-        return
-
-    detail = decision_detail(rebalance)
-    _names(service, detail)
-    for note in detail.tie_notes:
-        st.warning(note, icon=":material/warning:")
+    _so_far(points, chart, decided_at, index)
+    st.header("The decision in full", anchor=False)
     _timing(rebalance)
     _totals(rebalance)
-    _raw(detail)
+    if rebalance.status is RebalanceStatus.SUCCESS:
+        with st.expander("Each company in full: weights, trades, inputs and filing numbers"):
+            _names(service, detail)
+        _raw(detail)
+    with st.expander("Every filing on the date line, as a table"):
+        table(
+            [
+                {
+                    "Company": lane.name,
+                    "Filing": mark.label,
+                    "Public since": fmt_day(mark.at),
+                    "Public that day": "Yes" if mark.public else "No, it came later",
+                    "Behind a pick": "Yes" if mark.used else "",
+                }
+                for lane in by_day[index]
+                for mark in lane.marks
+            ]
+        )
+    _run_line(result)
     _audit(result)
+
+
+def _headline(lanes: Sequence[Lane], at: datetime) -> tuple[str, str]:
+    title, rest = filings_sentence(lanes, at)
+    return title, f"{rest} Move the day and see what changes."
+
+
+def saved_curve(result: BacktestResult) -> tuple[list[CurvePoint], ResultChart | None]:
+    """The saved result as points and as a chart. Neither exists for a run without a result."""
+    if not has_result(result):
+        return [], None
+    points = curve_points(equity_rows(result), result.request.initial_nav)
+    return points, ResultChart(points) if len(points) > 1 else None
+
+
+def _run_line(result: BacktestResult) -> None:
+    with st.container(horizontal=True, vertical_alignment="center"):
+        status_badge(result.status.value)
+        id_field("Run ID", result.run_id, key="insp_run_id")
+
+
+def _picks(service: DemoService, detail: DecisionDetail, companies: list[CompanyFilings]) -> None:
+    st.header("What it held, and the filings behind each pick", anchor=False)
+    picks = picks_of(service, detail, companies)
+    if picks:
+        show(pick_cards(picks))
+    else:
+        st.markdown("It held no company after this day.")
+    names = {ticker: company.name for company in companies for ticker in company.tickers}
+    sold = [
+        names.get(row["Symbol"], row["Symbol"])
+        for row in detail.rows
+        if row["Target weight after"] <= 0 < row["Drifted weight before"]
+    ]
+    if sold:
+        st.markdown(f"No longer held: {escape_markdown(', '.join(sold))}.")
+    for note in detail.tie_notes:
+        st.warning(note, icon=":material/warning:")
+
+
+def _so_far(
+    points: Sequence[CurvePoint], chart: ResultChart | None, at: datetime, index: int
+) -> None:
+    """Growth since the start, up to the chosen day, beside the chart."""
+    if not points:
+        st.caption("This run has no result, so no NAV, return or drawdown is shown.")
+        return
+    now = so_far(points, at)
+    with st.container(key="et_sofar"):
+        left, right = st.columns([1, 3.6], gap="large")
+        with left:
+            st.header("Result so far", anchor=False)
+            if now is None:
+                st.markdown("The run had not started on this day.")
+            else:
+                show(so_far_figures(now, index))
+        with right:
+            if chart is not None:
+                show(chart.html(at, index))
+    st.caption(
+        "Growth since the start. Solid up to the chosen day, faint after it. The scale fits the "
+        "data and does not start at zero value. Every daily value is in a table on *Results*."
+    )
 
 
 # --------------------------------------------------------------------- names
 def _names(service: DemoService, detail: DecisionDetail) -> None:
-    st.subheader("Why these names", anchor=False)
     if not detail.evidence:
         st.caption("No signal provenance was stored for this rebalance.")
     ranked_by = dict.fromkeys(
@@ -123,7 +252,7 @@ def _names(service: DemoService, detail: DecisionDetail) -> None:
     for start in range(0, len(chosen), 3):
         columns = st.columns(3)
         for column, row in zip(columns, chosen[start : start + 3], strict=False):
-            with column, st.container(border=True, height="stretch"):
+            with column, st.container(key=f"et_card_{row['Symbol']}"):
                 _name_card(service, detail, row, digits)
     if left:
         st.markdown("**No longer selected**")
@@ -238,7 +367,6 @@ def _timing(rebalance: RebalanceRecord) -> None:
 
 
 def _totals(rebalance: RebalanceRecord) -> None:
-    st.subheader("The whole rebalance", anchor=False)
     cost, before, after = rebalance.cost_amount, rebalance.pre_cost_nav, rebalance.post_cost_nav
     cost_digits = digits_apart((cost,), 6, most=12)
     nav_digits = digits_apart((before, after), 6, most=12)
@@ -249,7 +377,7 @@ def _totals(rebalance: RebalanceRecord) -> None:
         ("NAV after cost", f"{after:.{nav_digits}f}"),
     )
     for column, (label, text) in zip(st.columns(4), cells, strict=True):
-        column.metric(label, text, border=True)
+        column.metric(label, text)
 
 
 def _raw(detail: DecisionDetail) -> None:

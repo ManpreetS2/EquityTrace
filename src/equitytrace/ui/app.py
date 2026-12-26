@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from equitytrace.ui.components import SCREENS, synthetic_note
+from equitytrace.ui.components import NAV, SCREENS, synthetic_note
 from equitytrace.ui.screens import (
     decisions,
     explorer,
@@ -43,17 +43,28 @@ def main() -> None:
     st.session_state.setdefault("screen", SCREENS[0])
     persist_widget_state()
     service = get_service()
-    wordmark()
-    st.radio("Screen", SCREENS, key="screen", horizontal=True, label_visibility="collapsed")
+    # The band holds the navigation and, on every screen, its headline and date line.
+    top = st.container(key="et_hero")
+    with top, st.container(key="et_bar", horizontal=True, vertical_alignment="center"):
+        wordmark()
+        st.radio(
+            "Screen",
+            SCREENS,
+            key="screen",
+            format_func=lambda screen: NAV[screen],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
     synthetic_note()
     notice = st.session_state.pop("prepare_message", None)
     if notice:
         st.toast(str(notice))
-    RENDERERS[str(st.session_state["screen"])](service)
-    st.divider()
-    st.caption(
-        "Local offline demo. A research tool: not a trading application and not investment advice."
-    )
+    with st.container(key="et_body"):
+        RENDERERS[str(st.session_state["screen"])](service, top)
+        st.caption(
+            "Local offline demo. A research tool: not a trading application and not investment "
+            "advice."
+        )
 
 
 if __name__ == "__main__":

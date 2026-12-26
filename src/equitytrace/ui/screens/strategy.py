@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.explain import explain_reason
 from equitytrace.demo.service import DemoService, ValidationOutcome
@@ -18,8 +19,9 @@ from equitytrace.ui.components import (
     fmt_dt,
     fmt_num,
     goto_button,
+    hero,
     id_field,
-    page_header,
+    not_prepared,
     plain,
     status_label,
     status_message,
@@ -121,23 +123,21 @@ def _run_token(outcome: ValidationOutcome) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def render(service: DemoService) -> None:
-    page_header(
-        "Strategy builder",
-        "Describe a rule for choosing companies, check it, then run it.",
-    )
+def render(service: DemoService, top: DeltaGenerator) -> None:
+    title = "Set a rule. Test it on what was public."
+    lead = "Choose the companies, the measure and the dates. Check the rule, then run it."
     status = service.status()
     if not status.prepared:
-        st.info("Load the synthetic demo on the *Overview* screen first.")
-        goto_button("Go to Overview", "Overview", key="sb_goto_overview", primary=True)
+        not_prepared(top, title, lead, key="sb_goto_overview")
         return
+    hero(top, title, lead)
 
     presets = service.presets()
     if "sb_name" not in st.session_state:
         _apply_payload(presets[0].payload)
     st.session_state.setdefault("sb_import_error", None)
 
-    st.subheader("1. Pick a starting point", anchor=False)
+    st.header("1. Pick a starting point", anchor=False)
     by_key = {p.key: p for p in presets}
     st.selectbox(
         "Preset",
@@ -151,11 +151,11 @@ def render(service: DemoService) -> None:
         st.caption("Made to end without a result, to show how the engine explains a refusal.")
     st.button("Load preset into the form", on_click=_load_preset, args=(service,), key="sb_load")
 
-    st.subheader("2. Set the rule", anchor=False)
+    st.header("2. Set the rule", anchor=False)
     _rule_form(status.tickers)
     _extra_settings(service)
 
-    st.subheader("3. Check and run", anchor=False)
+    st.header("3. Check and run", anchor=False)
     outcome = service.validate_strategy(_payload_from_form())
     if outcome.ok:
         for warning in outcome.warnings:
@@ -297,7 +297,7 @@ def _extra_settings(service: DemoService) -> None:
 
 
 def _show_outcome(service: DemoService, result: BacktestResult) -> None:
-    st.subheader("Last run", anchor=False)
+    st.header("Last run", anchor=False)
     status, reason = result.status, result.failure_reason
     if status is PortfolioRunStatus.SUCCESS:
         text = (
@@ -332,5 +332,5 @@ def _show_outcome(service: DemoService, result: BacktestResult) -> None:
             )
     with st.container(horizontal=True):
         goto_button("Open results", "Results", key="sb_open_results")
-        goto_button("Inspect decisions", "Inspect decisions", key="sb_open_inspect")
+        goto_button("See the decisions", "Inspect decisions", key="sb_open_inspect")
     id_field("Run ID", result.run_id, key="sb_run_id")

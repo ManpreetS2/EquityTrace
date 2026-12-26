@@ -5,32 +5,43 @@ from __future__ import annotations
 from datetime import date
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.service import DemoService, decision_time
 from equitytrace.ui.components import (
     fmt_dt,
     fmt_money_m,
     goto_button,
+    hero,
     limitations_list,
-    page_header,
+    not_prepared,
     text_table,
 )
+from equitytrace.ui.dateline import date_line
+from equitytrace.ui.markup import show
+from equitytrace.ui.state import company_filings, lanes_at
 
 PIT_TICKER = "SYBR"
 PIT_DATES = (date(2024, 3, 13), date(2024, 3, 14), date(2024, 3, 15))
 
 
-def render(service: DemoService) -> None:
-    page_header(
-        "Methodology & guide",
-        "How the engine works in eight short steps, with live examples and its limits in full.",
-    )
+def render(service: DemoService, top: DeltaGenerator) -> None:
+    title = "A filing counts only once it is public."
+    lead = "How the engine works in eight short steps, with live examples and its limits in full."
     ready = service.status().prepared
-    if not ready:
-        st.info("Load the synthetic demo on the *Overview* screen to see the live examples below.")
-        goto_button("Go to Overview", "Overview", key="meth_goto_overview", primary=True)
+    if ready:
+        hero(
+            top,
+            title,
+            f"{lead} Below, one report came out 15 minutes after the decision, so it was not used.",
+        )
+        moment = decision_time(PIT_DATES[1])
+        with top:
+            show(date_line(lanes_at(company_filings(service, [PIT_TICKER]), moment), [moment]))
+    else:
+        not_prepared(top, title, lead, key="meth_goto_overview")
 
-    st.subheader("How it works", anchor=False)
+    st.header("How it works", anchor=False)
     with st.expander("1. Only what was public counts", expanded=True):
         st.markdown(
             "- A fiscal year ending 31 December is **not** public on 31 December.\n"
@@ -78,14 +89,14 @@ def render(service: DemoService) -> None:
         st.markdown(
             "- Cost = NAV x gross turnover x cost rate, only when weights actually change.\n"
             "- Gross turnover is Σ|target - drifted weight|.\n"
-            "- *Inspect decisions* shows each name's allocated share of the cost."
+            "- *Decisions* shows each name's allocated share of the cost."
         )
     with st.expander("7. Every decision can be traced"):
         st.markdown(
-            "1. Open *Inspect decisions* and pick a rebalance.\n"
+            "1. Open *Decisions* and pick a rebalance.\n"
             "2. Read each name's rank, value, inputs and source filings.\n"
             "3. Compare each filing's public time with the decision time.\n"
-            "4. *Reports & exports* downloads the same evidence as HTML and deterministic JSON."
+            "4. *Reports* downloads the same evidence as HTML and deterministic JSON."
         )
     with st.expander("8. How the parts fit together"):
         st.markdown(
@@ -95,7 +106,7 @@ def render(service: DemoService) -> None:
             "the only interface."
         )
 
-    st.subheader("Limits", anchor=False)
+    st.header("Limits", anchor=False)
     limitations_list()
     st.markdown(
         "In this dataset prices are generated **independently of the fundamentals**, so no measure "
@@ -125,7 +136,7 @@ def _availability_example(service: DemoService) -> None:
         "FY2023 appears only after the 2024-03-14 16:30 ET acceptance: not on the 13th, "
         "and not on the 14th at the 16:15 decision time, only from the 15th."
     )
-    goto_button("Explore this in the data explorer", "Data explorer", key="meth_go_explorer")
+    goto_button("See this company by date", "Data explorer", key="meth_go_explorer")
 
 
 def _ranking_example(service: DemoService) -> None:

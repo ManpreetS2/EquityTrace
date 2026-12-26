@@ -3,34 +3,33 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.explain import METRIC_HELP, WARNING_TEXT, explain_reason
 from equitytrace.demo.service import DemoService
 from equitytrace.demo.views import (
-    BENCHMARK_COLOR,
-    NAV_AXIS_NOTE,
-    PORTFOLIO_COLOR,
     allocation_rows,
     drawdown_points,
     equity_rows,
     metric_cells,
-    nav_points,
     rebalance_summary_rows,
 )
 from equitytrace.factors.registry import UnknownFactorError, get_factor
 from equitytrace.portfolio.models import BacktestResult, PortfolioRunStatus
 from equitytrace.strategy.models import fingerprint_request
 from equitytrace.ui.components import (
+    day_control,
     fmt_date,
     goto_button,
+    hero,
     hypothetical_notice,
     id_field,
     metric_grid,
-    page_header,
+    not_prepared,
     plain,
     status_badge,
     status_label,
@@ -38,12 +37,16 @@ from equitytrace.ui.components import (
     table,
     with_code,
 )
-from equitytrace.ui.state import pick_run
+from equitytrace.ui.dateline import CurvePoint, signed, so_far
+from equitytrace.ui.markup import fmt_day, show
+from equitytrace.ui.motion import mount
+from equitytrace.ui.picks import digits_apart
+from equitytrace.ui.screens.decisions import saved_curve
+from equitytrace.ui.state import company_filings, decision_index, has_result, pick_run
 
 HEADLINE = ("total_return", "final_nav", "max_drawdown", "sharpe_ratio")
-_NAV_HEIGHT = 320
-# Two labels closer than this share of the axis would overlap.
-_LABEL_GAP = 0.07
+# The first chart colour of the theme in use, so that it fits both light and dark.
+_STRATEGY = {"datum": "Strategy", "type": "nominal", "legend": None}
 
 # Each date is a calendar day without a time. Reading it as UTC keeps it on that day in every
 # time zone. January shows its year, the first tick shows month and year, the rest the month.
@@ -66,19 +69,6 @@ _DATE_AXIS: dict[str, Any] = {
 
 
 # ------------------------------------------------------------------- numbers
-def digits_apart(values: Sequence[float], digits: int, *, most: int = 8) -> int:
-    """Decimals needed so that rounding hides no difference between ``values``.
-
-    Different values must print differently and a non-zero value must not print as zero. Values
-    that are equal down to ``most`` decimals keep the usual ``digits``.
-    """
-    exact = {*values, 0.0}
-    for count in range(digits, most + 1):
-        if len({round(value, count) for value in exact}) == len(exact):
-            return count
-    return digits
-
-
 def benchmark_sentence(result: BacktestResult) -> str:
     """One plain sentence on the run against its benchmark, from saved values only."""
     symbol = result.request.benchmark_symbol
@@ -126,75 +116,6 @@ def _end_labels(labels: list[tuple[float, str]]) -> dict[str, Any]:
     }
 
 
-def nav_figure(
-    rows: list[dict[str, Any]], initial_nav: float
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Portfolio and benchmark NAV, each line named at its own end."""
-    data = nav_points(rows)
-    ends = {row["series"]: row for row in data}  # the last row of each series
-    values = [row["nav"] for row in data] + [initial_nav]
-    room = (max(values) - min(values)) * _LABEL_GAP
-    portfolio = ends["Portfolio NAV"]["nav"]
-    labels = [(portfolio, "Portfolio")]
-    legend = None
-    if "Benchmark NAV" in ends:
-        benchmark = ends["Benchmark NAV"]["nav"]
-        if abs(benchmark - portfolio) > room:
-            labels.append((benchmark, "Benchmark"))
-        else:  # the two ends touch: a legend names them instead
-            labels, legend = [], {"orient": "top", "title": None}
-    if labels and all(abs(initial_nav - value) > room for value, _ in labels):
-        labels.append((initial_nav, f"Start {initial_nav:g}"))
-
-    colour = {
-        "field": "series",
-        "type": "nominal",
-        "scale": {
-            "domain": ["Portfolio NAV", "Benchmark NAV"],
-            "range": [PORTFOLIO_COLOR, BENCHMARK_COLOR],
-        },
-        "legend": legend,
-    }
-    nav = {"field": "nav", "type": "quantitative", "scale": {"zero": False}}
-    left = {
-        **nav,
-        "title": f"NAV (starts at {initial_nav:g})",
-        "axis": {"tickCount": 5, "grid": True},
-    }
-    spec: dict[str, Any] = {
-        "height": _NAV_HEIGHT,
-        "encoding": {"x": _DATE_AXIS},
-        "layer": [
-            {
-                "mark": {"type": "rule", "strokeDash": [4, 4], "color": BENCHMARK_COLOR},
-                "encoding": {"x": None, "y": {"datum": initial_nav, "axis": None}},
-            },
-            {
-                "mark": {"type": "line", "strokeCap": "round", "strokeJoin": "round"},
-                "encoding": {
-                    "y": left,
-                    "color": colour,
-                    "strokeWidth": {
-                        "condition": {"test": "datum.series === 'Portfolio NAV'", "value": 2.5},
-                        "value": 1.5,
-                    },
-                },
-            },
-            {
-                "data": {"values": list(ends.values())},
-                "mark": {"type": "point", "filled": True, "size": 70, "opacity": 1},
-                "encoding": {
-                    "y": {**nav, "axis": _end_labels(labels) if labels else None},
-                    "color": colour,
-                },
-            },
-            _crosshair("series", "nav", [(name, name, ".4f") for name in ends]),
-        ],
-        "resolve": {"axis": {"y": "independent"}},
-    }
-    return data, spec
-
-
 def _crosshair(series: str, value: str, shown: list[tuple[str, str, str]]) -> dict[str, Any]:
     """A vertical line that follows the pointer and lists every value of that day."""
     return {
@@ -211,7 +132,7 @@ def _crosshair(series: str, value: str, shown: list[tuple[str, str, str]]) -> di
                 },
             }
         ],
-        "mark": {"type": "rule", "color": BENCHMARK_COLOR, "strokeWidth": 1},
+        "mark": {"type": "rule", "strokeWidth": 1},
         "encoding": {
             "opacity": {"condition": {"param": "day", "empty": False, "value": 1}, "value": 0},
             "tooltip": [
@@ -241,11 +162,13 @@ def drawdown_figure(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], d
         {
             "mark": {
                 "type": "area",
-                "color": PORTFOLIO_COLOR,
                 "opacity": 0.15,
-                "line": {"color": PORTFOLIO_COLOR, "strokeWidth": 2, "opacity": 1},
+                "line": {"strokeWidth": 2, "opacity": 1},
             },
-            "encoding": {"y": {**left, "axis": {"format": "~%", "tickCount": 4}}},
+            "encoding": {
+                "color": _STRATEGY,
+                "y": {**left, "axis": {"format": "~%", "tickCount": 4}},
+            },
         }
     ]
     if lowest["drawdown"] < 0:
@@ -259,9 +182,11 @@ def drawdown_figure(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], d
                     "filled": True,
                     "size": 70,
                     "opacity": 1,
-                    "color": PORTFOLIO_COLOR,
                 },
-                "encoding": {"y": {**drawdown, "axis": _end_labels([(lowest["drawdown"], name)])}},
+                "encoding": {
+                    "color": _STRATEGY,
+                    "y": {**drawdown, "axis": _end_labels([(lowest["drawdown"], name)])},
+                },
             }
         )
     layer.append(
@@ -305,12 +230,12 @@ def allocation_figure(
         "height": 44 * len(symbols),
         "mark": {
             "type": "bar",
-            "color": PORTFOLIO_COLOR,
             "size": {"expr": "min(24, 0.8 * bandwidth('x'))"},
             "cornerRadiusTopLeft": 3,
             "cornerRadiusTopRight": 3,
         },
         "encoding": {
+            "color": _STRATEGY,
             "x": {
                 "field": "effective",
                 "type": "ordinal",
@@ -353,28 +278,31 @@ def allocation_figure(
 
 
 # -------------------------------------------------------------------- screen
-def render(service: DemoService) -> None:
-    page_header(
-        "Results",
-        "How a saved run turned out, read back exactly as it was saved.",
-    )
+def render(service: DemoService, top: DeltaGenerator) -> None:
+    title, lead = "How did it turn out?", "A saved run, read back exactly as it was saved."
     if not service.status().prepared:
-        st.info("Load the synthetic demo on the *Overview* screen first.")
-        goto_button("Go to Overview", "Overview", key="res_goto_overview", primary=True)
+        not_prepared(top, title, lead, key="res_goto_overview")
         return
-    result = pick_run(service, key="results")
+    main, foot = top.container(), top.container()
+    with foot:
+        result = pick_run(service, key="results")
     if result is None:
-        goto_button("Build a strategy", "Strategy builder", key="res_goto_strategy", primary=True)
+        with hero(main, title, lead):
+            goto_button("Build a strategy", "Strategy builder", key="res_goto_strategy")
         return
 
-    run_header(result)
-    if result.status is not PortfolioRunStatus.SUCCESS:
+    if not has_result(result):
+        hero(main, "This run has no result.", "It stopped, and says why, instead of guessing.")
+        run_header(result)
         st.caption("Failed and unavailable runs never display NAV, return or drawdown figures.")
         hypothetical_notice()
         _warnings(result)
         _run_details(service, result)
         return
 
+    _result_line(service, main, result)
+    st.header("The whole run", anchor=False)
+    run_header(result)
     st.markdown(benchmark_sentence(result))
     cells = {cell.key: cell for cell in metric_cells(result)}
     metric_grid([cells[key] for key in HEADLINE], columns=4)
@@ -383,11 +311,11 @@ def render(service: DemoService) -> None:
     hypothetical_notice()
 
     _charts(result)
-    st.subheader("Rebalances", anchor=False)
+    st.header("Every decision", anchor=False)
     _rebalances(result)
-    goto_button("Inspect individual decisions", "Inspect decisions", key="res_goto_inspect")
+    goto_button("See the filings behind each decision", "Inspect decisions", key="res_goto_inspect")
     _warnings(result)
-    st.subheader("Details", anchor=False)
+    st.header("Details", anchor=False)
     with st.expander("Metric definitions and units"):
         for name, text in METRIC_HELP.items():
             st.markdown(f"- **{name.replace('_', ' ')}** - {text}")
@@ -396,6 +324,52 @@ def render(service: DemoService) -> None:
             "the initial NAV; costs are in NAV units."
         )
     _run_details(service, result)
+
+
+def day_sentence(point: CurvePoint | None, at: datetime) -> tuple[str, str]:
+    """The headline of the result up to a day, and the two figures behind it."""
+    day = fmt_day(at)
+    if point is None:
+        return f"On {day}, the run had not started.", "Move the day later to see its result."
+    own = signed(point.strategy)
+    if point.benchmark is None:
+        return f"On {day}, the strategy stood at {own}.", "It has no benchmark to compare with."
+    other, gap = signed(point.benchmark), (point.strategy - point.benchmark) * 100
+    figures = f"Strategy {own} after costs, benchmark {other}, both since the start."
+    if not round(gap, 1):
+        return f"On {day}, it was level with its benchmark.", figures
+    word = "ahead of" if gap > 0 else "behind"
+    points = "point" if f"{abs(gap):.1f}" == "1.0" else "points"
+    return f"On {day}, it was {abs(gap):.1f} {points} {word} its benchmark.", figures
+
+
+def _result_line(service: DemoService, main: DeltaGenerator, result: BacktestResult) -> None:
+    """The date line of this screen: the result, cut at the chosen decision day."""
+    points, chart = saved_curve(result)
+    days, index = [points[-1].at], 0
+    if result.rebalances:
+        days = [record.decision_at for record in result.rebalances]
+        companies = company_filings(service, result.universe or result.request.tickers)
+        index = decision_index(result, companies)
+    heads = [day_sentence(so_far(points, at), at) for at in days]
+    with hero(main, *heads[index]):
+        day_control(days, "insp_idx")
+    if chart is None:
+        return
+    with main, st.container(key="et_linebox"):
+        show(chart.html(days[index], index))
+        mount(
+            key="insp_idx",
+            index=index,
+            heads=heads,
+            say=[f"{title} {figures}" for title, figures in heads],
+            chart=[chart.day(at) for at in days],
+            points=chart.readings(),
+        )
+        st.caption(
+            "Growth since the start, after costs. Solid up to the chosen day, faint after it. The "
+            "scale fits the data and does not start at zero value."
+        )
 
 
 def run_header(result: BacktestResult) -> None:
@@ -426,17 +400,14 @@ def run_header(result: BacktestResult) -> None:
 def _charts(result: BacktestResult) -> None:
     rows = equity_rows(result)
     if rows:
-        st.subheader("Portfolio against benchmark", anchor=False)
         if not any(row["Benchmark NAV"] is not None for row in rows):
             st.caption("No benchmark series is available for this run.")
-        st.vega_lite_chart(*nav_figure(rows, result.request.initial_nav), width="stretch")
-        st.caption(NAV_AXIS_NOTE)
-        st.subheader("Drawdown", anchor=False)
+        st.header("How far it fell", anchor=False)
         st.vega_lite_chart(*drawdown_figure(rows), width="stretch")
         st.caption(
             "Drawdown is measured from the highest NAV reached so far; zero means at a peak."
         )
-    st.subheader("Target allocation at each rebalance", anchor=False)
+    st.header("What it held over time", anchor=False)
     allocations = allocation_rows(result)
     if allocations:
         tallest = max(row["target_weight"] for row in allocations)
@@ -524,11 +495,11 @@ def _run_details(service: DemoService, result: BacktestResult) -> None:
 
 
 def _warnings(result: BacktestResult) -> None:
-    st.subheader("Warnings and audit", anchor=False)
+    st.header("Warnings and audit", anchor=False)
     for warning in result.warnings:
         st.markdown(
             f"- **{plain(warning)}** (`{warning}`) — "
-            f"{WARNING_TEXT.get(warning, 'See *Methodology & guide*.')}"
+            f"{WARNING_TEXT.get(warning, 'See the *Guide*.')}"
         )
     audit = result.audit
     if audit is None:

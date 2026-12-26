@@ -12,11 +12,14 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.explain import GENERIC_LIMITATIONS, METRIC_HELP
 from equitytrace.demo.views import MetricCell
 from equitytrace.reporting.html import HYPOTHETICAL_NOTICE
 from equitytrace.ui.labels import plain, with_code
+from equitytrace.ui.markup import esc, fmt_day, show
+from equitytrace.ui.motion import can_drag
 
 __all__ = ["plain", "with_code"]
 
@@ -29,6 +32,16 @@ SCREENS: tuple[str, ...] = (
     "Reports & exports",
     "Methodology & guide",
 )
+# What the navigation shows for each screen.
+NAV: dict[str, str] = {
+    "Overview": "Overview",
+    "Data explorer": "Companies",
+    "Strategy builder": "Strategy",
+    "Results": "Results",
+    "Inspect decisions": "Decisions",
+    "Reports & exports": "Reports",
+    "Methodology & guide": "Guide",
+}
 # Text and icon always go together, so status never depends on colour alone.
 _STATUS_ICON = {
     "success": ":material/check_circle:",
@@ -42,8 +55,8 @@ _STATUS_COLOR: dict[str, Literal["green", "yellow", "red"]] = {
     "failed": "red",
 }
 _SYNTHETIC_NOTE = (
-    "**SYNTHETIC DEMO DATA** · Fictional companies, filings and prices. "
-    "Not real performance, not investment advice."
+    "Made-up companies, filings and prices. This shows how EquityTrace works. "
+    "It is not real performance and not investment advice."
 )
 _MARKDOWN = re.compile(r"([\\`*_{}\[\]<>|$~:#])")
 
@@ -81,15 +94,62 @@ def format_metric(cell: MetricCell) -> str:
 
 
 def synthetic_note() -> None:
-    """The slim note above every screen. ``app.py`` shows it; screens must not repeat it."""
+    """The strip on every screen. ``app.py`` shows it; screens must not repeat it."""
     with st.container(key="et_note"):
-        st.warning(_SYNTHETIC_NOTE)
+        show(f'<p role="note">{esc(_SYNTHETIC_NOTE)}</p>')
 
 
-def page_header(title: str, lead: str) -> None:
-    """Screen title and one sentence saying what the screen is for."""
-    st.title(title, anchor=False)
-    st.markdown(lead)
+def hero(top: DeltaGenerator, title: str, lead: str = "") -> DeltaGenerator:
+    """The headline of a screen. Returns the space beside it, under the lead, for controls."""
+    left, right = top.columns([1.25, 1], gap="large", vertical_alignment="bottom")
+    with left:
+        show(f"<h1>{esc(title)}</h1>")
+    if lead:
+        with right:
+            show(f'<p class="et-lead">{esc(lead)}</p>')
+    return right
+
+
+def _step(key: str, by: int) -> None:
+    st.session_state[key] += by
+
+
+def day_control(days: Sequence[datetime], key: str) -> None:
+    """Earlier and Later. The chosen index is in ``session_state[key]``.
+
+    Where the date line itself cannot be dragged, a slider over the days stands between them.
+    """
+    if len(days) < 2:
+        return
+    index = int(st.session_state[key])
+    with st.container(key="et_day", horizontal=True, vertical_alignment="center", gap="small"):
+        st.button(
+            "Earlier", key=f"{key}_earlier", on_click=_step, args=(key, -1), disabled=index == 0
+        )
+        if not can_drag():
+            st.select_slider(
+                "Decision day",
+                options=range(len(days)),
+                format_func=lambda i: fmt_day(days[i]),
+                key=key,
+                label_visibility="collapsed",
+            )
+        st.button(
+            "Later",
+            key=f"{key}_later",
+            on_click=_step,
+            args=(key, 1),
+            disabled=index == len(days) - 1,
+        )
+        if can_drag():
+            show('<p class="et-hint">or drag the date on the line</p>')
+
+
+def not_prepared(top: DeltaGenerator, title: str, lead: str, *, key: str) -> None:
+    """A screen before the demo is loaded."""
+    with hero(top, title, lead):
+        goto_button("Go to Overview", "Overview", key=key, primary=True)
+    st.info("Load the synthetic demo on the *Overview* screen first.")
 
 
 def hypothetical_notice() -> None:
@@ -132,7 +192,7 @@ def metric_grid(cells: Sequence[MetricCell], columns: int = 3) -> None:
                 help_text = METRIC_HELP.get(cell.key)
                 if cell.value is None and cell.unavailable_reason:
                     help_text = cell.unavailable_reason
-                st.metric(cell.label, format_metric(cell), help=help_text, border=True)
+                st.metric(cell.label, format_metric(cell), help=help_text)
 
 
 def status_label(status: str) -> str:

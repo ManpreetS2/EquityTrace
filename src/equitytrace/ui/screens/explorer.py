@@ -10,6 +10,7 @@ from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]  # comes with Streamlit
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.data import PRICE_END, PRICE_START
 from equitytrace.demo.service import DemoService, FilingRow, SecurityRow, decision_time
@@ -22,14 +23,17 @@ from equitytrace.ui.components import (
     fmt_dt,
     fmt_money_m,
     fmt_num,
-    goto_button,
-    page_header,
+    hero,
+    not_prepared,
     plain,
     status_message,
     table,
     text_table,
     with_code,
 )
+from equitytrace.ui.dateline import date_line, filings_sentence
+from equitytrace.ui.markup import show
+from equitytrace.ui.state import company_filings, company_name, lanes_at
 
 DEFAULT_ASOF = date(2024, 3, 20)
 # SYBR's FY2023 10-K is accepted 2024-03-14 16:30 Eastern: the cleanest availability example.
@@ -136,14 +140,14 @@ def _public_panel(ticker: str, day: date, as_of: datetime, filings: Sequence[Fil
     )
 
 
-def render(service: DemoService) -> None:
-    page_header(
-        "Data explorer",
-        "What was public about a company on any date, and where each number came from.",
-    )
+def render(service: DemoService, top: DeltaGenerator) -> None:
     if not service.status().prepared:
-        st.info("Load the synthetic demo on the *Overview* screen first.")
-        goto_button("Go to Overview", "Overview", key="ex_goto_overview", primary=True)
+        not_prepared(
+            top,
+            "What was public about a company?",
+            "Any company, any day, and where each number came from.",
+            key="ex_goto_overview",
+        )
         return
 
     st.session_state.setdefault("ex_asof", DEFAULT_ASOF)
@@ -152,21 +156,32 @@ def render(service: DemoService) -> None:
     st.session_state.setdefault("cmp_fy", EXAMPLE[3])
     securities = service.securities()
     by_ticker: dict[str, SecurityRow] = {item.ticker: item for item in securities}
-    left, right = st.columns([2, 1])
-    with left:
-        ticker = st.selectbox(
-            "Fictional company",
-            list(by_ticker),
-            format_func=lambda t: f"{t} — {by_ticker[t].issuer_name}",
-            key="ex_ticker",
-        )
-    with right:
-        day = st.date_input(
-            "Show what was public on",
-            min_value=PRICE_START,
-            max_value=PRICE_END,
-            key="ex_asof",
-        )
+    # The headline needs the two choices, and stands above the fields that make them.
+    chosen = st.session_state.get("ex_ticker")
+    shown = chosen if chosen in by_ticker else next(iter(by_ticker))
+    moment = decision_time(st.session_state["ex_asof"])
+    lanes = lanes_at(company_filings(service, [shown]), moment)
+    title, rest = filings_sentence(lanes, moment)
+    name = company_name(by_ticker[shown].issuer_name)
+    title = title.replace("of these", f"of {name}'s").replace("the one filing here", "its filing")
+    with hero(top, title, rest), st.container(key="et_pick"):
+        left, right = st.columns([1.5, 1])
+        with left:
+            ticker = st.selectbox(
+                "Fictional company",
+                list(by_ticker),
+                format_func=lambda t: f"{t} — {company_name(by_ticker[t].issuer_name)}",
+                key="ex_ticker",
+            )
+        with right:
+            day = st.date_input(
+                "Show what was public on",
+                min_value=PRICE_START,
+                max_value=PRICE_END,
+                key="ex_asof",
+            )
+    with top:
+        show(date_line(lanes, [moment]))
     as_of = decision_time(day)
     row = by_ticker[ticker]
     filings = service.filings(ticker, as_of)
