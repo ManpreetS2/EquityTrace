@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
+import pandas as pd  # type: ignore[import-untyped]  # comes with Streamlit
 import streamlit as st
 
 from equitytrace.demo.data import PRICE_END, PRICE_START
@@ -16,6 +17,7 @@ from equitytrace.factors.models import FactorResult
 from equitytrace.factors.registry import list_factors
 from equitytrace.financials.models import CanonicalValue, FinancialSnapshot
 from equitytrace.ui.components import (
+    escape_markdown,
     fmt_date,
     fmt_dt,
     fmt_money_m,
@@ -65,7 +67,7 @@ def _reason(text: str | None) -> str:
     return _CODE.sub(lambda m: plain(m[0]).lower() if plain(m[0]) != m[0] else m[0], text)
 
 
-def _source_rows(sections: Sequence[dict[str, CanonicalValue]]) -> list[dict[str, Any]]:
+def _source_rows(sections: Sequence[dict[str, CanonicalValue]], year: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for section in sections:
         for name, item in section.items():
@@ -75,6 +77,7 @@ def _source_rows(sections: Sequence[dict[str, CanonicalValue]]) -> list[dict[str
             rows.append(
                 {
                     "Line": plain(name),
+                    "Fiscal year": year,
                     "Value": _value_text(item),
                     "Public since": fmt_dt(prov.available_at),
                     "Filing": prov.accession_number or "—",
@@ -192,7 +195,18 @@ def render(service: DemoService) -> None:
                 key="ex_period",
             )
             view = service.snapshot_view(ticker, year, as_of)
-            _statements(view.snapshot, labels[year])
+            # Listed years are the ones already public at ``as_of``; no other year is ever read.
+            prior = (
+                (
+                    service.snapshot_view(ticker, year - 1, as_of, with_factors=False).snapshot,
+                    labels[year - 1],
+                )
+                if year - 1 in labels
+                else None
+            )
+            _statements((view.snapshot, labels[year]), prior)
+            if prior is None:
+                st.caption(f"No annual values for FY{year - 1} are public on this date.")
         else:
             st.warning(
                 f"No annual report from {ticker} is public as of {fmt_dt(as_of)}, so no "
@@ -212,53 +226,102 @@ def render(service: DemoService) -> None:
         _comparison(service, ticker)
 
 
-def _statements(snapshot: FinancialSnapshot, year: str) -> None:
-    sections = (
-        ("Income statement", snapshot.income_statement),
-        ("Balance sheet", snapshot.balance_sheet),
-        ("Cash flow", snapshot.cash_flow),
-        ("Calculated from the lines above", snapshot.derived),
+def _sections(snapshot: FinancialSnapshot) -> dict[str, dict[str, CanonicalValue]]:
+    return {
+        "Income statement": snapshot.income_statement,
+        "Balance sheet": snapshot.balance_sheet,
+        "Cash flow": snapshot.cash_flow,
+        "Calculated from the lines above": snapshot.derived,
+    }
+
+
+def _statement_table(columns: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+    """One statement at full width. Fixed column shares line the statements up with each other."""
+    figures = list(range(1, len(columns)))
+    share = 30
+    frame = pd.DataFrame(
+        [[escape_markdown(cell) for cell in row] for row in rows],
+        columns=[escape_markdown(name) for name in columns],
     )
-    # One filing usually gives every line. Its time is then said once instead of on every line.
+    styler = frame.style.set_properties(
+        subset=[frame.columns[0]], width=f"{100 - share * len(figures)}%"
+    )
+    styler = styler.set_properties(
+        subset=[frame.columns[n] for n in figures],
+        **{"width": f"{share}%", "text-align": "right !important"},
+    ).set_table_styles(
+        [{"selector": f"th.col{n}", "props": [("text-align", "right !important")]} for n in figures]
+    )
+    st.table(styler, hide_index=True)
+
+
+def _public_since(snapshot: FinancialSnapshot, year: str) -> str:
+    """When the year's values became public. Several filings: the time of the newest one."""
     times = {
         item.provenance.available_at
-        for _, section in sections
+        for section in _sections(snapshot).values()
         for item in section.values()
-        if item.value is not None
+        if item.value is not None and item.provenance.available_at is not None
     }
-    shared = len(times) == 1
-    if shared:
-        st.markdown(f"Every value below has been public since **{fmt_dt(times.pop())}**.")
-    for title, section in sections:
+    if not times:
+        return f"No {year} value is public on this date."
+    if len(times) == 1:
+        return f"Every {year} value below has been public since **{fmt_dt(times.pop())}**."
+    return (
+        f"The {year} values below come from filings public between {fmt_dt(min(times))} and "
+        f"**{fmt_dt(max(times))}**."
+    )
+
+
+def _statements(
+    chosen: tuple[FinancialSnapshot, str], prior: tuple[FinancialSnapshot, str] | None
+) -> None:
+    """The chosen fiscal year, beside the year before it when that was public too."""
+    snapshot, year = chosen
+    shown = [chosen] if prior is None else [chosen, prior]
+    st.markdown("  \n".join(_public_since(*item) for item in shown))
+    for title, section in _sections(snapshot).items():
         st.subheader(title, anchor=False)
-        present = {name: item for name, item in section.items() if item.value is not None}
-        if present:
-            rows = [
-                [plain(name), _value_text(item), fmt_dt(item.provenance.available_at)]
-                for name, item in present.items()
-            ]
-            if shared:
-                text_table(["Line", year], [row[:2] for row in rows], figures=1)
-            else:
-                text_table(["Line", year, "Public since"], rows, figures=2)
+        parts = [_sections(item)[title] for item, _ in shown]
+        rows = [
+            [plain(name), *(_value_text(part[name]) for part in parts)]
+            for name in section
+            if any(part[name].value is not None for part in parts)
+        ]
+        if rows:
+            _statement_table(["Line", *(label for _, label in shown)], rows)
         else:
             st.caption(f"No line of this statement has a value for {year}.")
-    contents = [section for _, section in sections]
-    gaps = [
-        (name, item.missing_reason)
-        for section in contents
-        for name, item in section.items()
-        if item.value is None
-    ]
+    current = {k: v for section in _sections(snapshot).values() for k, v in section.items()}
+    gaps = [(name, item.missing_reason) for name, item in current.items() if item.value is None]
     _missing(
         gaps,
-        f"{len(gaps)} lines have no value, and why",
+        f"{len(gaps)} lines have no {year} value, and why",
         "The synthetic filings report only what the demo's measures need. These lines are "
         "Unavailable rather than guessed.",
     )
+    if prior is not None:
+        earlier = [
+            (name, item.missing_reason)
+            for section in _sections(prior[0]).values()
+            for name, item in section.items()
+            if item.value is None and current[name].value is not None
+        ]
+        _missing(
+            earlier,
+            f"Lines above without an {prior[1]} value ({len(earlier)}), and why",
+            "These lines have a value for the chosen year only.",
+        )
     with st.expander("Where each number came from"):
-        st.markdown(f"Source filings: {', '.join(snapshot.source_accessions) or 'none'}")
-        table(_source_rows(contents))
+        sources = sorted({number for item, _ in shown for number in item.source_accessions})
+        st.markdown(f"Source filings: {', '.join(sources) or 'none'}")
+        table(
+            [
+                row
+                for item, label in shown
+                for row in _source_rows(list(_sections(item).values()), label)
+            ]
+        )
 
 
 def _measures(factors: Sequence[FactorResult], year: str) -> None:
