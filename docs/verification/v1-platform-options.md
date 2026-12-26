@@ -1,4 +1,8 @@
-# Candidate platform options — decision pending
+# Candidate platform options
+
+The owner has since selected a dedicated Hyper-V Ubuntu guest (option 1 under "Zero-Cost Dedicated
+Linux VM Options"). The Docker Desktop and Lima options below are kept as history. Selecting a
+platform does not authorize qualification.
 
 This is a recommendation, not a platform approval or qualification result. Full capacity execution requires separate owner authorization after independent review of the exact adapter and generated manifests. A real guest must have an independently limited 4,294,967,296 bytes of assigned RAM and zero effective swap; the worker's separate 1-GiB peak RSS gate, operation/case deadlines, evidence and failure rules still apply. The Mac host's memory and a container limit alone are not evidence of a 4-GiB dedicated VM.
 

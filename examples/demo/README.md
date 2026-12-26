@@ -104,7 +104,7 @@ set `PYTHONIOENCODING=utf-8` if you pipe the CLI output.
 
 Hypothetical simulation; no live trading; non-vintage adjusted prices; fixed user
 universe (survivorship); synthetic evidence only. This demo does **not** certify live
-SEC ingestion capacity or crash recovery, which remain separate release gates.
+SEC ingestion capacity or crash recovery.
 
 ## Command-line smoke fixture
 

@@ -445,7 +445,8 @@ def _run_matrix(root, *, execute_authorized=False, self_check=False, authorizati
             raise AuthorizationRefused("Authorization was checked for a different output path")
     root.mkdir(parents=True, exist_ok=False)
     if execute_authorized:
-        write_json(root / "authorization.json", dict(authorization.document))
+        # The owner's bytes, so this copy matches document_sha256 in environment.json.
+        (root / "authorization.json").write_bytes(authorization.raw)
     write_json(
         root / "environment.json",
         {

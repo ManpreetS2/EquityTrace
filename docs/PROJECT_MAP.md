@@ -7,18 +7,18 @@ Any PR that materially changes module locations, responsibilities, persistence
 tables, runtime data flows, critical invariants, or test ownership must update
 this map in the same PR.
 
-The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). This map describes the candidate tree; main, reviewed changes, and release status must be verified separately.
+The canonical scope and planning precedence are in [PROJECT.md](../PROJECT.md). This map describes the v1.0.0 tree. Check [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases) for what is published.
 
 ## Snapshot status
 
 | Field | Value |
 | --- | --- |
-| Package | `equitytrace` `1.0.0` (release candidate) |
-| Latest published release | `v0.3.2` (v0.3c complete; v1.0.0 tag/Release not published yet) |
+| Package | `equitytrace` `1.0.0` |
+| Previous release | `v0.3.2` |
 | v0.3a | complete (v0.3.0) |
 | v0.3b | complete (v0.3.1) |
 | v0.3c | complete (v0.3.2) |
-| v1.0 | Milestones 1–2 implemented in the candidate; publication is not complete |
+| v1.0 | Milestones 1–3 complete; tests and gates in `docs/releases/v1.0-readiness.md` |
 | Default branch | `main` |
 | Storage | DuckDB (idempotent `CREATE IF NOT EXISTS` + additive repair helpers) |
 | Package layout | `src/equitytrace/` |
@@ -75,7 +75,7 @@ EquityTrace/
 ├── tests/                    # offline pytest suite (fixtures + mocks)
 ├── tests/fixtures/sec/       # canned EDGAR JSON
 ├── docs/                     # architecture, data model, roadmap, this map
-├── docs/releases/            # prepared release notes (e.g. v1.0.0.md)
+├── docs/releases/            # release notes, readiness and completion spec
 ├── scripts/bootstrap.sh
 ├── .github/workflows/ci.yml
 ├── pyproject.toml
@@ -150,7 +150,7 @@ Offline qualification ownership:
 * `scripts/qualify_sec_recovery.py` + `sec_recovery_checks.py`: complete old/new
   oracles, index-first actual plans, PIT/cross-issuer checks, phase markers and retries.
   Default is a read-only plan; `--self-check` is normal-only. Termination mode requires
-  separate explicit authorization and has NOT been qualified.
+  separate explicit authorization and was NEVER run.
 * `scripts/qualify_sec_envelope.py`: finite baseline/large-text/diverse profiles,
   at most 25,000 live facts, incremental memory evidence and cooperative exception stops.
 * `tests/test_sec_recovery_harness.py`, `test_sec_envelope.py`, `test_sec_admission.py`:
@@ -158,8 +158,10 @@ Offline qualification ownership:
 * `tests/test_atomic_ingestion.py`, `test_reconciliation.py`, `test_set_based_facts.py`:
   publication, contradictory views, exact storage and rollback guarantees.
 
-Release remains blocked on crash qualification and a supported memory envelope.
-Large-text input exceeded the provisional 1-GiB process target; existing admission limits
+* `scripts/qualify_sec_capacity.py` with the `capacity_*.py` modules: the nine-case E4 capacity
+  test. Status of it and of the crash test: `releases/v1.0-readiness.md`.
+
+Before later repairs, large-text input exceeded the provisional 1-GiB process target; existing admission limits
 are not a memory guarantee. See `audits/v1-finishing-sprint.md`. No history is truncated.
 
 ### SEC ingestion
@@ -433,10 +435,7 @@ v0.3a correctness still concentrates here:
 
 See `docs/roadmap.md`. v0.3a is complete in v0.3.0. v0.3b is complete in
 v0.3.1. v0.3c (native portfolio/backtest + minimum-variance adapter) is complete
-in v0.3.2, the latest published release. Package version on this branch is
-`1.0.0` (release candidate). v1.0 Milestones 1–2 are implemented in this candidate; Milestone 3
-prepares docs, the offline demo, and release notes. The annotated `v1.0.0` tag /
-GitHub Release are not published from this candidate alone.
+in v0.3.2. v1.0 Milestones 1–3 are complete in package version `1.0.0`.
 
 ### v0.3a
 
@@ -482,16 +481,16 @@ Do not add a generic optimizer framework or import skfolio outside the adapter.
 
 ### v1.0
 
-Research presentation layer on package `1.0.0` (GitHub Release not published yet):
+Research presentation layer on package `1.0.0`:
 
-* Milestone 1 (**candidate implementation**): `strategy/` + `cli_research.py`
+* Milestone 1 (**completed**): `strategy/` + `cli_research.py`
   (`validate` / `run` / `show`). Economic identity is a SHA-256 of the canonical
   BacktestRequest. Strategy name is not stored on `portfolio_runs`.
-* Milestone 2 (**candidate implementation**): `reporting/` + `research report|export`.
+* Milestone 2 (**completed**): `reporting/` + `research report|export`.
   Reads `PortfolioRepository.get_run` only. No engine rerun, no schema change,
   no web framework. HTML embeds inline SVG; JSON exports are deterministic.
-* Milestone 3 (**release candidate**): version `1.0.0`, README/docs polish,
-  offline synthetic demo, prepared release notes. Tag/publish require approval.
+* Milestone 3 (**completed**): version `1.0.0`, README/docs polish,
+  offline synthetic demo, release notes.
 
 ### post-v1 / separate quant platform
 
@@ -569,7 +568,7 @@ PYTHONHASHSEED=1 uv run pytest
 PYTHONHASHSEED=42 uv run pytest
 ```
 
-## Final candidate verification additions
+## v1.0 verification additions
 
 `tests/test_demo_independent_oracle.py` independently recomputes the three successful demo
 presets from the synthetic specification. `test_demo_adversarial.py` covers exact availability
@@ -581,7 +580,7 @@ smoke decoding. `test_migration_v100.py` checks additive legacy-shaped database 
 Demo preparation commits each issuer and price series inside an unpublished scratch database
 to bound transaction memory, verifies the full content digest, then replaces the demo file.
 UI data-entry state survives navigation; rebuild clears run-bound selections. Damaged saved
-run JSON returns unavailable. Release evidence and remaining qualification gates are recorded
+run JSON returns unavailable. Release evidence and the tests that were not completed are recorded
 in [v1.0-readiness.md](releases/v1.0-readiness.md).
 
 ## Map maintenance checklist

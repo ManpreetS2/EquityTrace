@@ -86,6 +86,7 @@ class RecoveryAuthorization:
     git: Mapping[str, object]
     production: Mapping[str, object]
     checked_at: str
+    raw: bytes = field(default=b"", repr=False)  # the owner's file exactly as hashed
     _token: object = field(default=None, repr=False, compare=False)
 
 
@@ -252,5 +253,6 @@ def preflight(
         git=state,
         production=production,
         checked_at=checked_at.isoformat(),
+        raw=raw,
         _token=_PREFLIGHT_TOKEN,
     )

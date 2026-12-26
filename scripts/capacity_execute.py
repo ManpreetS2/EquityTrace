@@ -431,14 +431,19 @@ def run_authorized(
                 stopped_after = spec.case_id
                 break
     not_run = [case for case in FROZEN_CASE_IDS if case not in results]
+    guest_after = guest_probe()
+    # The guest must still meet the frozen contract (e.g. swap still off) when the run ends.
+    guest_after_problems = evaluate_guest(guest_after, checked["authorization"]["guest"])
+    passed = not (not_run or stopped_after or guest_after_problems)
     summary = {
-        "status": "passed" if not not_run and not stopped_after else "stopped",
+        "status": "passed" if passed else "stopped",
         "cases": {
             case: {"status": r["status"], "failure": r["failure"]} for case, r in results.items()
         },
         "stopped_after": stopped_after,
         "not_run": not_run,
-        "guest_after": guest_probe(),
+        "guest_after": guest_after,
+        "guest_after_problems": guest_after_problems,
         "process_termination_executed": False,
         "retries": 0,
     }

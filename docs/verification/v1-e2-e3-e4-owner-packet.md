@@ -1,5 +1,8 @@
 # EquityTrace v1.0 — owner packet for E2 / E3 / E4 (preparation only)
 
+> **2026-12-25:** the current state of E4 and E5 for v1.0.0 is in
+> [readiness](../releases/v1.0-readiness.md). The text below is older.
+
 **Status: PREPARATION. This document authorizes nothing.** It does not authorize capacity qualification (E4),
 crash or process-termination qualification, `--execute-authorized`, any merge, tag or release, or any live
 provider/SEC access. It collects what the owner needs to decide, what has been verified offline, and what only
@@ -14,7 +17,7 @@ decision; nothing here transfers to a different SHA.
 | --- | --- | --- | --- |
 | E2 | SEC memory-failure repair (PR #42, production target `240d3c0f8b4d04b9f1d667e73b16b15b445820ac`, superseded as the qualification pin by the 2026-12-20 re-pin to `0d77ac3b23e89af010eacf56a890edf40761676a`, which adds the batched filings insert, and by the 2026-12-21 re-pin to `e0db6bcf4b9a5245865b8aeced93eec128b846c4`, and by the 2026-12-22 re-pin to `5d783550aa2efa68e53c180794ee16f9ffb8516d`; `src` tree `4a242c2228831c2bc4e86fc064b8cd57c476ee84`) | Independent reviewer APPROVE of the exact source tip; merged into the integrated candidate (#44); candidate passes the full offline suite on its exact head (see the #44 verification comment). Financial/provenance semantics unchanged. | Accept the repair as the production identity for qualification. |
 | E3 | Pinned nine-case capacity adapter and independent oracle (PR #43, preparation only) | Independent reviewer APPROVE; adapter, oracle and 33 offline controls run; `--generate-manifests` reproduces all nine frozen case totals deterministically; evidence re-hashed (see §3). | Approve the generated manifests/hashes after independent review; select the guest (§2). |
-| E4 | Capacity qualification (the nine-case run) | **RUN ONCE, FAILED (2026-12-21, EquityTrace #59).** That authorization is spent and a new run needs a new one. The worker/controller split and authorization-gated `--execute-authorized` path are implemented and tested offline in `omega/v1.0-executor-and-rc` (PR #55, preserving `PINNED_TREES` untouched), while CLI/gate invocation still refuses unless an owner-signed authorization and verified 4-GiB swap-free Linux guest are supplied. | Separately authorize one run, exactly as in §5, after selecting and verifying the 4-GiB Linux guest (§2, §6). |
+| E4 | Capacity qualification (the nine-case run) | First attempt FAILED (2026-12-21, EquityTrace #59). E4 has since been accepted by the owner with stated deviations (2026-12-25); see readiness. A new run needs a new authorization. The worker/controller split and authorization-gated `--execute-authorized` path are implemented and tested offline in `omega/v1.0-executor-and-rc` (PR #55, preserving `PINNED_TREES` untouched), while CLI/gate invocation still refuses unless an owner-signed authorization and verified 4-GiB swap-free Linux guest are supplied. | Separately authorize one run, exactly as in §5, after selecting and verifying the 4-GiB Linux guest (§2, §6). |
 
 Nothing in this packet is a qualification result. A 25,000-fact synthetic pass or a single-process self-check is
 not evidence for the frozen 4-GiB gate.

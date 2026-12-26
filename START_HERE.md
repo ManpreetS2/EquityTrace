@@ -1,10 +1,10 @@
 # Start here
 
-Exact commands for EquityTrace **v1.0.0** (release candidate in this tree).
-Latest **published** GitHub Release remains **v0.3.2** until v1.0.0 is explicitly
-tagged and published after review.
+Exact commands for EquityTrace **v1.0.0**. Read the
+[release notes](docs/releases/v1.0.0.md) first: they list the known issues and
+what was not tested.
 
-Read [PROJECT.md](PROJECT.md) and [release readiness](docs/releases/v1.0-readiness.md) for scope and gate status. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
+Read [PROJECT.md](PROJECT.md) and [release readiness](docs/releases/v1.0-readiness.md) for scope and what was checked. Read [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) first. Then skim
 [docs/architecture.md](docs/architecture.md) and [docs/metrics.md](docs/metrics.md)
 before searching the tree.
 
@@ -74,8 +74,10 @@ editable installs under recent macOS provenance rules.
 uv run equitytrace init-db
 ```
 
-Existing v0.1 / v0.2 / v0.3.0 / v0.3.1 databases are upgraded additively by the
-same command.
+Existing v0.1 / v0.2 / v0.3.0 / v0.3.1 / v0.3.2 databases are upgraded by the
+same command. Copy the database file first and do not stop the command: a stopped
+upgrade of a v0.3.0 or older database can leave a file that will not open (the
+[release notes](docs/releases/v1.0.0.md) show how to recover it).
 
 ## 4. Ingest a company (live SEC)
 
@@ -173,6 +175,9 @@ Generate a standalone HTML report or deterministic JSON exports from a
 uv run equitytrace research report RUN_ID --output reports/research.html
 uv run equitytrace research export RUN_ID --output exports/RUN_ID
 ```
+
+**Warning:** never give `research report` your database file as `--output`. With
+`--force`, the report replaces the database and all its data is lost.
 
 Report/export exit `0` means the artifact was written; research status may still
 be UNAVAILABLE/FAILED. Diagnostic reports must not invent success metrics.
