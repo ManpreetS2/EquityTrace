@@ -22,35 +22,70 @@ usage statistics are disabled. Useful flags: `--port`, `--no-browser`,
 `uv sync --all-groups --locked` also installs the UI (the lock file contains the
 `demo` extra and group). Without Streamlit the launcher prints the install command.
 
+### The screens
+
+| Screen | What it answers | Name before v1.1.0 |
+| --- | --- | --- |
+| Overview | What could you have known on a given day, and what was held after it? | Overview |
+| Companies | What did one company's filings say, and when were they public? | Data explorer |
+| Strategy | How should companies be picked? Check it, then run it. | Strategy builder |
+| Results | How did a saved run turn out next to its benchmark? | Results |
+| Decisions | Why was each company picked, and which filings were behind it? | Inspect decisions |
+| Reports | Download the report and the JSON records of a saved run. | Reports & exports |
+| Guide | How the engine works and what it does not do. | Methodology & guide |
+
+### The date line
+
+*Overview* and *Decisions* have a row for each company and a mark for each filing:
+
+* a filled mark was public on the chosen day;
+* a dashed ring came out later, so it was not used;
+* a ringed, light green mark is behind a company that was held.
+
+Move the day by dragging the date, with the arrow keys, *Home* and *End* while the date has the
+focus, or with *Earlier* and *Later*. Everything below the line follows it. The date line first
+opens on a day when some filings were not public yet, 29 Feb 2024 with the demo data.
+
+*Results* uses the same date on its chart: the lines are solid up to that day and faint after it. Point at
+the chart, or use the arrow keys on it, to read both values on any day.
+
+If your system asks for less motion, the date still works but nothing is animated. To switch one
+movement off for everyone, set its
+`"on"` to `False` in `MOTION` in `src/equitytrace/ui/theme.py`. With `date_line` off, a normal slider
+takes the place of the dragged date.
+
 ### Ten-step walkthrough (manual verification checklist)
 
-1. **Start** the app with the command above. The overview shows a red
-   "not prepared" state and a prominent `SYNTHETIC DEMO DATA` banner.
+1. **Start** the app with the command above. The browser opens by itself
+   and the terminal asks for nothing. The overview says the demo has not been prepared
+   yet. Every screen has a note that the companies, filings and prices are
+   made up.
 2. **Click *Load synthetic demo*.** The database is built in a few seconds under
    `data/demo/` (gitignored). Nothing is created until you click.
-3. **Data explorer:** pick `SYBR`, set the as-of date to 2024-03-13, then use the
-   *As-of comparison* tab ("Use the SYBR example"). FY2023 statements are
+3. **Companies:** pick `SYBR`, set *Show what was public on* to 2024-03-13, then use
+   the *Compare two dates* tab ("Use the SYBR example"). FY2023 statements are
    *Unavailable* on the 13th and on the 14th at 16:15 ET, and appear from the 15th,
    because the 10-K is accepted on 2024-03-14 at 16:30 ET.
-4. **Strategy builder:** choose a preset (for example *ROA quality · top 3 · equal
+4. **Strategy:** choose a preset (for example *ROA quality · top 3 · equal
    weight · monthly*) and press *Load preset into the form*.
-5. **Modify** a parameter (top-N, factor, baseline, schedule, cost). Nothing runs
+5. **Modify** a parameter (how many to hold, measure, weights, how often to
+   choose again, or costs under *More settings*). Nothing runs
    when a field changes.
-6. **Validate:** use *Validate strategy*, *Preview canonical JSON* and *Show economic
-   fingerprint*. Invalid input (for example top-N = 0) shows the validation message
+6. **Check:** the form is checked as you edit. The JSON and economic fingerprint are in
+   the last fold. Invalid input (for example 0 companies to hold) shows the validation message
    and disables *Run backtest*.
 7. **Run backtest.** This is the only action that executes research. A second click
-   on the unchanged strategy opens the saved run; *Run again* creates a new one.
-8. **Results / Inspect decisions:** read NAV, drawdown, benchmark, turnover, costs and
-   target allocations; then pick a rebalance and compare each source filing's
-   *Public at* time with the decision time.
-9. **Reports & exports:** download the standalone HTML report.
+   on the unchanged strategy opens the saved run; *Run again* under the same fold lets you create a new one.
+8. **Results, then Decisions:** read NAV, drawdown, benchmark, turnover, costs and
+   target allocations; then move the date to a rebalance and compare each source filing's
+   public time with the decision time.
+9. **Reports:** download the standalone HTML report.
 10. **Download `request.json` and `result.json`** and compare them with the CLI
     (`research show` / `research export`, below). Regenerating a file from the
     same saved run gives identical bytes.
 
 Then try the four *Diagnostic* presets: they end **UNAVAILABLE** with an explanation
-(two share classes of one issuer, valuation factor without share counts, optimizer
+(two share classes of one issuer, valuation measure without share counts, optimizer
 without enough price history, prior-year evidence not yet public). No performance is
 shown for them.
 

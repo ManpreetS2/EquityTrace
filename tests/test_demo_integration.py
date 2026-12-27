@@ -198,6 +198,8 @@ def test_launcher_prepares_safely_and_binds_locally_only(tmp_path: Path) -> None
     assert command[:4] == [sys.executable, "-m", "streamlit", "run"]
     assert command[command.index("--server.address") + 1] == "127.0.0.1"
     assert command[command.index("--browser.gatherUsageStats") + 1] == "false"
+    # A first launch must not wait in the terminal for an email address.
+    assert command[command.index("--server.showEmailPrompt") + 1] == "false"
     assert Path(command[4]) == ROOT / "src" / "equitytrace" / "ui" / "app.py"
     env = launcher.build_environment(directory)
     assert env["EQUITYTRACE_DEMO_DIR"] == str(directory)

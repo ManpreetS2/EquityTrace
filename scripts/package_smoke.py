@@ -179,6 +179,15 @@ def main() -> None:
     if not _has_license_file(sdist_names):
         raise SystemExit("sdist is missing the LICENSE file")
 
+    # The demo's fonts, their licence and the third-party notices travel with the code.
+    ui = root / "src" / "equitytrace" / "ui"
+    extras = [ui / "THIRD_PARTY_NOTICES.md", *sorted((ui / "static").iterdir())]
+    needed = [f"equitytrace/ui/{path.relative_to(ui).as_posix()}" for path in extras]
+    for label, names in (("wheel", wheel_names), ("sdist", sdist_names)):
+        missing = [n for n in needed if not any(f"/{name}".endswith(f"/{n}") for name in names)]
+        if missing:
+            raise SystemExit(f"{label} is missing demo files: {missing}")
+
     skfolio_pin = _exact_pin(meta, "skfolio")
     import_probe = f"""
 from pathlib import Path
@@ -193,6 +202,9 @@ if repo in path.parents and (repo / "src") in path.parents:
     raise SystemExit(f"imported repo source: {{path}}")
 if equitytrace.__version__ != {version!r} or version("equitytrace") != {version!r}:
     raise SystemExit("installed version does not match pyproject")
+for name in {needed!r}:
+    if not (path.parent / name.removeprefix("equitytrace/")).is_file():
+        raise SystemExit(f"the installed package has no {{name}}")
 import skfolio
 from importlib.metadata import version as pkg_version
 if pkg_version("skfolio") != {skfolio_pin!r}:

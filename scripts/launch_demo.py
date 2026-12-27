@@ -38,6 +38,12 @@ def build_command(*, port: int, headless: bool) -> list[str]:
         str(port),
         "--server.headless",
         "true" if headless else "false",
+        # Otherwise the first launch waits in the terminal for an email address.
+        "--server.showEmailPrompt",
+        "false",
+        # Hides Streamlit's advice in the terminal and a pop-up that covers the page.
+        "--logger.hideWelcomeMessage",
+        "true",
         "--browser.gatherUsageStats",
         "false",
         "--client.toolbarMode",
@@ -102,7 +108,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     command = build_command(port=args.port, headless=args.no_browser)
     print(f"Starting EquityTrace on http://127.0.0.1:{args.port} (Ctrl+C to stop)")
-    return subprocess.call(command, env=build_environment(directory))
+    # The colours and type come from .streamlit/config.toml, which Streamlit reads from here.
+    return subprocess.call(command, env=build_environment(directory), cwd=ROOT)
 
 
 if __name__ == "__main__":

@@ -532,7 +532,7 @@ def test_this_checkout_runs_the_accepted_e2_production_code(mods):
     identity = pin.production_identity(SCRIPTS.parent)
     if identity["head"] is None:
         pytest.skip("not a git checkout")
-    assert identity["pinned_production_sha"] == "63368ae538d4fe6e25fecdc8b7c4171625dbdf11"
+    assert identity["pinned_production_sha"] == "b89316d00655fe3e634b0a61fa79323e49e4fe9a"
     assert identity["pin_matches"], identity
     assert (
         mods.qualify_sec_capacity.plan()["production_code_target"]["accepted_repair_sha"]

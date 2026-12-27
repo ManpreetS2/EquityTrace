@@ -5,16 +5,18 @@ from __future__ import annotations
 import hashlib
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from equitytrace.demo.service import DemoService, strategy_pretty_json
 from equitytrace.portfolio.models import BacktestResult
 from equitytrace.strategy.models import ResearchStrategy
 from equitytrace.ui.components import (
-    goto_button,
+    hero,
     hypothetical_notice,
+    id_field,
     limitations_list,
+    not_prepared,
     status_label,
-    synthetic_banner,
 )
 from equitytrace.ui.state import pick_run
 
@@ -43,64 +45,81 @@ def strategy_json_for(result: BacktestResult) -> str:
     return strategy_pretty_json(strategy)
 
 
-def render(service: DemoService) -> None:
-    st.header("Reports & exports")
-    synthetic_banner()
-    hypothetical_notice()
+def render(service: DemoService, top: DeltaGenerator) -> None:
+    title = "Take the evidence with you."
+    lead = "Download a saved run as a report or as data."
     if not service.status().prepared:
-        st.info("Load the synthetic demo on the *Overview* screen first.")
-        goto_button("Go to Overview", "Overview", key="exp_goto_overview", primary=True)
+        not_prepared(top, title, lead, key="exp_goto_overview")
+        hypothetical_notice()
         return
-    result = pick_run(service, key="exports")
+    with hero(top, title, lead):
+        result = pick_run(service, key="exports")
+    hypothetical_notice()
     if result is None:
         return
+    id_field("Run ID", result.run_id, key="exp_run_id")
     st.caption(
-        f"Run `{result.run_id}` · {status_label(result.status.value)}. Files are regenerated "
-        "from the saved run; no research is executed."
+        f"{status_label(result.status.value)}. Files are regenerated from the saved run; no "
+        "research is executed."
     )
+    # key: (title, what it is for, content, file name, media type)
     files = {
         "report": (
-            "Standalone HTML report",
+            "Report to read or share",
+            "The whole run on one page that opens in any browser: settings, results, decisions, "
+            "warnings and limits.",
             DemoService.report_html(result),
             "report.html",
             "text/html",
         ),
-        "request": (
-            "request.json",
-            DemoService.request_json(result),
-            "request.json",
-            "application/json",
-        ),
         "result": (
-            "result.json",
+            "Full record of the run",
+            "Everything the run produced, with the evidence behind each decision. For checking "
+            "it or for use in other software.",
             DemoService.result_json(result),
             "result.json",
             "application/json",
         ),
+        "request": (
+            "What the engine was asked",
+            "The exact settings this run was started with, as the engine received them.",
+            DemoService.request_json(result),
+            "request.json",
+            "application/json",
+        ),
         "strategy": (
-            "Strategy JSON",
+            "Strategy to run again",
+            "The rule on its own. Paste it into the Strategy screen to load it. The run does "
+            "not store the original name, so the file carries a new one.",
             strategy_json_for(result),
             "strategy.json",
             "application/json",
         ),
     }
-    columns = st.columns(len(files))
-    for column, (key, (label, content, suffix, mime)) in zip(columns, files.items(), strict=True):
-        data = content.encode("utf-8")
-        with column:
-            st.download_button(
-                f"Download {label}",
-                data=data,
-                file_name=DemoService.download_name(result, suffix),
-                mime=mime,
-                key=f"exp_dl_{key}",
-            )
-            st.caption(f"{len(data):,} bytes")
-            st.caption(f"SHA-256 `{hashlib.sha256(data).hexdigest()[:16]}…`")
-    st.caption(
-        "Regenerating a file from the same saved run produces identical bytes. Two separate "
-        "runs of the same strategy have different run IDs and timestamps, so their result.json "
-        "files differ even though the economic fingerprint matches."
-    )
-    st.subheader("What every export carries")
+    entries = list(files.items())
+    for start in range(0, len(entries), 2):
+        for column, (key, (title, use, content, suffix, mime)) in zip(
+            st.columns(2, gap="large"), entries[start : start + 2], strict=True
+        ):
+            data = content.encode("utf-8")
+            with column, st.container(key=f"et_card_{key}"):
+                st.markdown(f"#### {title}")
+                st.markdown(use)
+                st.download_button(
+                    f"Download {suffix}",
+                    data=data,
+                    file_name=DemoService.download_name(result, suffix),
+                    mime=mime,
+                    key=f"exp_dl_{key}",
+                    type="primary" if key == "report" else "secondary",
+                )
+                st.caption(f"{len(data):,} bytes")
+                id_field("SHA-256", hashlib.sha256(data).hexdigest(), key=f"exp_sha_{key}")
+    with st.expander("Will I get the same file twice?"):
+        st.markdown(
+            "Regenerating a file from the same saved run produces identical bytes. Two separate "
+            "runs of the same strategy have different run IDs and timestamps, so their "
+            "result.json files differ even though the economic fingerprint matches."
+        )
+    st.header("What every export carries", anchor=False)
     limitations_list()

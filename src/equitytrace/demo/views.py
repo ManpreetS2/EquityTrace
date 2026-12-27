@@ -118,20 +118,20 @@ def allocation_rows(result: BacktestResult) -> list[dict[str, Any]]:
     return rows
 
 
+# Both are at least 3:1 against the light and the dark page. The benchmark is grey and thinner.
+PORTFOLIO_COLOR = "#2B87A6"
+BENCHMARK_COLOR = "#85929A"
+
 NAV_AXIS_NOTE = (
     "The NAV axis does not start at zero: it is scaled to the data so differences between "
     "the lines are visible. Read it as relative change; the dashed line is the starting NAV."
 )
 
 
-def nav_chart(
-    rows: list[dict[str, Any]], initial_nav: float
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Long-form data and a Vega-Lite spec for portfolio vs benchmark NAV.
+def nav_points(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Portfolio and benchmark NAV, one row per day and series.
 
-    A line chart of a ratio that starts at 1.0 is legitimately drawn on a data-fitted axis; the
-    dashed rule marks the starting NAV so the scale cannot be mistaken for a zero baseline. Missing
-    benchmark values are left out, never drawn as zero.
+    Missing benchmark values are left out, never drawn as zero.
     """
     data: list[dict[str, Any]] = []
     for row in rows:
@@ -139,82 +139,12 @@ def nav_chart(
         data.append({"date": stamp, "series": "Portfolio NAV", "nav": row["Portfolio NAV"]})
         if row["Benchmark NAV"] is not None:
             data.append({"date": stamp, "series": "Benchmark NAV", "nav": row["Benchmark NAV"]})
-    spec: dict[str, Any] = {
-        "layer": [
-            {
-                "mark": {"type": "line", "strokeWidth": 2},
-                "encoding": {
-                    "x": {"field": "date", "type": "temporal", "title": None},
-                    "y": {
-                        "field": "nav",
-                        "type": "quantitative",
-                        "scale": {"zero": False},
-                        "title": f"NAV (starts at {initial_nav:g})",
-                    },
-                    "color": {"field": "series", "type": "nominal", "title": None},
-                    "tooltip": [
-                        {"field": "date", "type": "temporal"},
-                        {"field": "series", "type": "nominal"},
-                        {"field": "nav", "type": "quantitative", "format": ".4f"},
-                    ],
-                },
-            },
-            {
-                "mark": {"type": "rule", "strokeDash": [4, 4], "opacity": 0.6},
-                "encoding": {"y": {"datum": initial_nav}},
-            },
-        ]
-    }
-    return data, spec
+    return data
 
 
-def drawdown_chart(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Drawdown from the running peak in percent; the zero baseline is the peak itself."""
-    data = [{"date": row["date"].isoformat(), "drawdown": row["Drawdown"]} for row in rows]
-    spec: dict[str, Any] = {
-        "mark": {"type": "area", "opacity": 0.5, "line": True},
-        "encoding": {
-            "x": {"field": "date", "type": "temporal", "title": None},
-            "y": {
-                "field": "drawdown",
-                "type": "quantitative",
-                "axis": {"format": ".0%"},
-                "title": "Drawdown from running peak",
-            },
-            "tooltip": [
-                {"field": "date", "type": "temporal"},
-                {"field": "drawdown", "type": "quantitative", "format": ".2%"},
-            ],
-        },
-    }
-    return data, spec
-
-
-def allocation_chart(
-    allocations: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Stacked target weights per rebalance (each bar sums to 100% when fully invested)."""
-    spec: dict[str, Any] = {
-        "mark": "bar",
-        "encoding": {
-            "x": {"field": "effective", "type": "ordinal", "title": "Effective session"},
-            "y": {
-                "field": "target_weight",
-                "type": "quantitative",
-                "stack": "zero",
-                "axis": {"format": ".0%"},
-                "scale": {"domain": [0, 1]},
-                "title": "Target weight",
-            },
-            "color": {"field": "symbol", "type": "nominal", "title": "Security"},
-            "tooltip": [
-                {"field": "effective", "type": "ordinal"},
-                {"field": "symbol", "type": "nominal"},
-                {"field": "target_weight", "type": "quantitative", "format": ".2%"},
-            ],
-        },
-    }
-    return allocations, spec
+def drawdown_points(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drawdown from the running peak; zero is the peak itself."""
+    return [{"date": row["date"].isoformat(), "drawdown": row["Drawdown"]} for row in rows]
 
 
 def rebalance_summary_rows(result: BacktestResult) -> list[dict[str, Any]]:

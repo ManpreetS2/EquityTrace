@@ -8,12 +8,16 @@ statements, fundamental factors, and research backtests you can validate, run,
 inspect, and export—with a CLI, standalone reports, and an optional local demo UI. There is no broker
 or live-trading layer.
 
-This is **EquityTrace v1.0.1**. Published versions are listed on
+This is **EquityTrace v1.1.0**. Published versions are listed on
 [GitHub Releases](https://github.com/ManpreetS2/EquityTrace/releases); there is no PyPI package.
-Read the release notes for [v1.0.1](docs/releases/v1.0.1.md) and [v1.0.0](docs/releases/v1.0.0.md) for
+Read the release notes for [v1.1.0](docs/releases/v1.1.0.md), [v1.0.1](docs/releases/v1.0.1.md) and [v1.0.0](docs/releases/v1.0.0.md) for
 known issues and for what was not tested.
 
 The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for what was and was not checked.
+
+![Overview screen of the offline demo. The heading asks "What could you have known on 29 Feb 2024?". Below it, seven companies each have a row of filing marks: 19 of 21 were public by that day, two came later. Under the line are the three companies the strategy held.](docs/images/demo-overview.png)
+
+*The Overview screen of the offline demo. All companies, filings and prices in these pictures are made up.*
 
 ## Core capabilities
 
@@ -51,9 +55,19 @@ uv run --extra demo python scripts/launch_demo.py
 
 Then open <http://127.0.0.1:8501>, press **Load synthetic demo**, and follow the
 ten-step walkthrough in [examples/demo/README.md](examples/demo/README.md):
-explore point-in-time statements, build and validate a strategy, press **Run**
-(nothing runs until you do), inspect results and each rebalance decision, and
-download the standalone HTML report and deterministic JSON records.
+move the date and see which filings were public, look at a company's statements,
+build and check a strategy, press **Run backtest** (nothing runs until you do),
+read the results and the filings behind each decision, and download the
+standalone HTML report and deterministic JSON records.
+
+![Results screen of the offline demo. Two lines, the strategy and its benchmark, are solid up to 29 Feb 2024 and faint after it. On that day the strategy was 12.8 points behind its benchmark.](docs/images/demo-results.png)
+
+*The Results screen. Made-up data: this strategy lost money and trailed its benchmark, and the
+demo shows that as it is.*
+
+<img src="docs/images/demo-overview-phone.png" width="260" alt="The Overview screen at phone width: the same question, the Earlier and Later buttons, and one row of filing marks for each company.">
+
+*The Overview screen at phone width, with the same made-up data.*
 
 The UI is a thin local layer over the same models and services the CLI uses
 (`ResearchStrategy` → `BacktestEngine` → persisted run → HTML/JSON). Streamlit is
@@ -174,7 +188,7 @@ persisted run, HTML and JSON exports regenerate byte-identically.
 - No historical constituent database
 - v1.0.0 (not later code) was tested with large SEC data on a 4 GB Linux machine: up to 189,021 facts
   and 24,095 filings in one database, which is the supported size ([details](docs/releases/v1.0.0.md))
-- Not tested in v1.0.0 or v1.0.1: recovery after the program is killed while it is saving. Back up your database
+- Not tested in any version so far: recovery after the program is killed while it is saving. Back up your database
 
 ## License
 
