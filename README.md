@@ -15,6 +15,10 @@ known issues and for what was not tested.
 
 The approved planning index is [PROJECT.md](PROJECT.md); see [project map](docs/PROJECT_MAP.md) and [readiness](docs/releases/v1.0-readiness.md) for what was and was not checked.
 
+![Overview screen of the offline demo. The heading asks "What could you have known on 29 Feb 2024?". Below it, seven companies each have a row of filing marks: 19 of 21 were public by that day, two came later. Under the line are the three companies the strategy held.](docs/images/demo-overview.png)
+
+*The Overview screen of the offline demo. All companies, filings and prices in these pictures are made up.*
+
 ## Core capabilities
 
 - SEC/XBRL ingestion with issuer vs security identity
@@ -51,9 +55,19 @@ uv run --extra demo python scripts/launch_demo.py
 
 Then open <http://127.0.0.1:8501>, press **Load synthetic demo**, and follow the
 ten-step walkthrough in [examples/demo/README.md](examples/demo/README.md):
-explore point-in-time statements, build and validate a strategy, press **Run**
-(nothing runs until you do), inspect results and each rebalance decision, and
-download the standalone HTML report and deterministic JSON records.
+move the date and see which filings were public, look at a company's statements,
+build and check a strategy, press **Run backtest** (nothing runs until you do),
+read the results and the filings behind each decision, and download the
+standalone HTML report and deterministic JSON records.
+
+![Results screen of the offline demo. Two lines, the strategy and its benchmark, are solid up to 29 Feb 2024 and faint after it. On that day the strategy was 12.8 points behind its benchmark.](docs/images/demo-results.png)
+
+*The Results screen. Made-up data: this strategy lost money and trailed its benchmark, and the
+demo shows that as it is.*
+
+<img src="docs/images/demo-overview-phone.png" width="260" alt="The Overview screen at phone width: the same question, the Earlier and Later buttons, and one row of filing marks for each company.">
+
+*The Overview screen at phone width, with the same made-up data.*
 
 The UI is a thin local layer over the same models and services the CLI uses
 (`ResearchStrategy` → `BacktestEngine` → persisted run → HTML/JSON). Streamlit is
