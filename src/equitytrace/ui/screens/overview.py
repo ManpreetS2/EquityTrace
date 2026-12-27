@@ -122,15 +122,23 @@ def _headline(lanes: list[Lane], at: datetime) -> tuple[str, str]:
 
 
 def _line(
-    top: DeltaGenerator, by_day: list[list[Lane]], days: list[datetime], index: int, *, key: str
+    top: DeltaGenerator,
+    by_day: list[list[Lane]],
+    days: list[datetime],
+    index: int,
+    *,
+    key: str,
+    run: str,
 ) -> None:
+    view = f"overview/{run}"
     heads = [_headline(lanes, at) for lanes, at in zip(by_day, days, strict=True)]
-    with hero(top, *heads[index]):
+    with hero(top, *heads[index], view=view):
         day_control(days, key)
     with top, st.container(key="et_linebox"):
-        show(date_line(by_day[index], days, index))
+        show(date_line(by_day[index], days, index, view))
         mount(
             key=key,
+            view=view,
             index=index,
             heads=heads,
             say=[f"{fmt_day(at)}. {lead}" for at, (_, lead) in zip(days, heads, strict=True)],
@@ -143,7 +151,7 @@ def _line_of_run(service: DemoService, top: DeltaGenerator, result: BacktestResu
     index = decision_index(result, companies)
     days = [record.decision_at for record in result.rebalances]
     rebalance = result.rebalances[index]
-    _line(top, run_lanes(result, companies), days, index, key="insp_idx")
+    _line(top, run_lanes(result, companies), days, index, key="insp_idx", run=result.run_id)
 
     detail = decision_detail(rebalance)
     st.header("What it held after that day", anchor=False)
@@ -182,7 +190,7 @@ def _line_without_run(service: DemoService, top: DeltaGenerator, status: DemoSta
     index = st.session_state.get("ov_idx")
     if not isinstance(index, int) or index >= len(days):
         index = st.session_state["ov_idx"] = telling_day(days, companies)
-    _line(top, [lanes_at(companies, day) for day in days], days, index, key="ov_idx")
+    _line(top, [lanes_at(companies, day) for day in days], days, index, key="ov_idx", run="none")
     st.header("Now let a rule choose", anchor=False)
     st.markdown(
         "No strategy has been run yet. Run one, and this line also shows which companies it held "

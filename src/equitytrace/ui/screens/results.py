@@ -354,14 +354,16 @@ def _result_line(service: DemoService, main: DeltaGenerator, result: BacktestRes
         companies = company_filings(service, result.universe or result.request.tickers)
         index = decision_index(result, companies)
     heads = [day_sentence(so_far(points, at), at) for at in days]
-    with hero(main, *heads[index]):
+    view = f"results/{result.run_id}"
+    with hero(main, *heads[index], view=view):
         day_control(days, "insp_idx")
     if chart is None:
         return
     with main, st.container(key="et_linebox"):
-        show(chart.html(days[index], index))
+        show(chart.html(days[index], index, view))
         mount(
             key="insp_idx",
+            view=view,
             index=index,
             heads=heads,
             say=[f"{title} {figures}" for title, figures in heads],

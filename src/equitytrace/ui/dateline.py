@@ -104,11 +104,14 @@ def _span(lanes: Sequence[Lane], days: Sequence[datetime]) -> tuple[datetime, da
     return datetime(first, 1, 1, tzinfo=UTC), datetime(last + 1, 1, 1, tzinfo=UTC)
 
 
-def date_line(lanes: Sequence[Lane], days: Sequence[datetime], index: int = 0) -> str:
+def date_line(
+    lanes: Sequence[Lane], days: Sequence[datetime], index: int = 0, view: str = ""
+) -> str:
     """One row per company, one mark per filing, and the chosen one of ``days`` as a line.
 
     The ``data-`` attributes let ``motion.py`` repaint the marks while the date is dragged:
-    ``data-from`` is the first day on which the filing was public.
+    ``data-from`` is the first day on which the filing was public, and ``data-view`` the run and
+    screen that the line belongs to.
     """
     at = days[index]
     start, end = _span(lanes, days)
@@ -125,7 +128,8 @@ def date_line(lanes: Sequence[Lane], days: Sequence[datetime], index: int = 0) -
     if many:
         rows = f"<div {box}>{rows}</div>"
     return (
-        f'<div class="et-line{" et-many" if many else ""}" data-day="{index}">'
+        f'<div class="et-line{" et-many" if many else ""}" data-view="{esc(view)}" '
+        f'data-day="{index}">'
         f'<div class="et-over">{_pointer(at, _share(at, start, end))}</div>'
         f'{rows}<div class="et-years" aria-hidden="true">{years}</div></div>' + _key(lanes)
     )
@@ -266,9 +270,9 @@ def figure_cells(point: CurvePoint) -> list[tuple[str, str, bool]]:
     return cells
 
 
-def so_far_figures(point: CurvePoint, index: int = 0) -> str:
+def so_far_figures(point: CurvePoint, index: int = 0, view: str = "") -> str:
     return (
-        f'<dl class="et-figures" data-day="{index}">'
+        f'<dl class="et-figures" data-view="{esc(view)}" data-day="{index}">'
         + "".join(
             f'<div class="{"et-bad" if bad else ""}"><dd>{esc(value)}</dd>'
             f"<dt>{esc(name)}</dt></div>"
@@ -287,6 +291,17 @@ def _ticks(low: float, high: float) -> list[float]:
     if first == last:
         last += 1
     return [i * step for i in range(first, last + 1)]
+
+
+def _distances(rows: Sequence[bool]) -> list[int]:
+    """How far each row is from the nearest marked one."""
+    far = len(rows)
+    out = [0 if row else far for row in rows]
+    for i in range(1, far):
+        out[i] = min(out[i], out[i - 1] + 1)
+    for i in range(far - 2, -1, -1):
+        out[i] = min(out[i], out[i + 1] + 1)
+    return out
 
 
 # The room a name takes beside the day, in percent of the chart: across (on a chart of 540px or
@@ -359,50 +374,55 @@ class ResultChart:
         }
 
     @cached_property
-    def _rows(self) -> list[tuple[float, float, int, int]]:
-        """Each piece of either line: from, to, and the highest and lowest row it touches."""
+    def _rows(self) -> list[tuple[int, float, float, int, int]]:
+        """Each piece of a line: which line, from, to, the highest and the lowest row it touches."""
         pieces = []
-        for name in ("strategy", "benchmark"):
+        for line, name in enumerate(("strategy", "benchmark")):
             for a, b in pairwise(self.points):
                 one, two = getattr(a, name), getattr(b, name)
                 if one is not None and two is not None:
                     top, low = sorted((self._y(one), self._y(two)))
-                    pieces.append((self._x(a.at), self._x(b.at), int(top), int(low) + 1))
+                    pieces.append((line, self._x(a.at), self._x(b.at), int(top), int(low) + 1))
         return pieces
 
     def _places(
         self, share: float, values: Sequence[float], width: float
     ) -> list[tuple[int, bool]]:
-        """A free place for each name beside the day: (centre in percent, left of the day?).
+        """The place of each name beside the day: (centre in percent, left of the day?).
 
-        A name goes as near to its own line as it can without covering either line or the other
-        name, and the names keep the order of the lines.
+        A name stands as near to its own line as it can, never on the other line or the other name.
+        It has to be nearer to its own line than to the other one, on the day and all along the
+        name. Where no such place is free it stands on its own line rather than mislead.
         """
         half = NAME_HEIGHT // 2 + 1
-        spots: list[tuple[int, bool, bool]] = []
+        own = [self._y(value) for value in values]
+        # For each side of the day that has room: how far every row is from either line.
+        gaps: dict[bool, list[list[int]]] = {}
         for left in (False, True):
             start, stop = (share - width, share) if left else (share, share + width)
             if start < 0 or stop > 100:
                 continue
-            taken = [False] * 102
-            for a, b, top, low in self._rows:
+            drawn = [[False] * 102 for _ in range(2)]
+            for line, a, b, top, low in self._rows:
                 if b >= start and a <= stop:
                     for row in range(max(0, top), min(101, low) + 1):
-                        taken[row] = True
-            spots += [
-                (y, left, any(taken[y - half : y + half + 1])) for y in range(half, 101 - half)
-            ]
-        own = [self._y(value) for value in values]
+                        drawn[line][row] = True
+            gaps[left] = [_distances(rows) for rows in drawn]
+        spots = [(y, left) for left in gaps for y in range(half, 101 - half)]
 
-        def cost(n: int, spot: tuple[int, bool, bool]) -> float:
-            y, left, covers = spot
-            # Right of the day is the usual side; a name nearer to the other line would mislead.
-            wrong = len(own) > 1 and abs(y - own[1 - n]) + 1 < abs(y - own[n])
-            return abs(y - own[n]) + 3 * left + 25 * wrong + 500 * covers
+        def cost(n: int, spot: tuple[int, bool]) -> float:
+            y, left = spot
+            mine, other = gaps[left][n][y], gaps[left][1 - n][y]
+            wrong = int(other < mine)
+            if len(own) > 1:
+                wrong += abs(y - own[1 - n]) < abs(y - own[n])
+            # Right of the day is the usual side.
+            price = abs(y - own[n]) + 3 * left + 300 * wrong
+            return price + 100 * (mine <= half) + 2000 * (other <= half)
 
         ranked = [sorted((cost(n, spot), spot) for spot in spots) for n in range(len(own))]
         if len(own) == 1:
-            return [ranked[0][0][1][:2]]
+            return [ranked[0][0][1]]
         first_above = own[0] <= own[1]
         best, pair = math.inf, (ranked[0][0][1], ranked[1][0][1])
         for price, one in ranked[0]:
@@ -412,9 +432,10 @@ class ResultChart:
                 if price + other_price >= best:
                     break
                 apart = abs(one[0] - two[0]) >= NAME_HEIGHT or one[1] != two[1]
-                if apart and (one[0] == two[0] or (one[0] < two[0]) == first_above):
+                ordered = one[1] != two[1] or (one[0] < two[0]) == first_above
+                if apart and ordered:
                     best, pair = price + other_price, (one, two)
-        return [pair[0][:2], pair[1][:2]]
+        return list(pair)
 
     def readings(self) -> list[list[Any]]:
         """Every saved day as text for the pointer or the keyboard, with where it is drawn."""
@@ -430,7 +451,7 @@ class ResultChart:
             for p in self.points
         ]
 
-    def html(self, at: datetime, index: int = 0) -> str:
+    def html(self, at: datetime, index: int = 0, view: str = "") -> str:
         now = self.day(at)
         shapes = f"--et-one:{self._path('strategy')};--et-two:{self._path('benchmark')}"
         lines = '<i class="et-bench"></i><i class="et-strat"></i>'
@@ -464,7 +485,7 @@ class ResultChart:
         )
         cut = f"clip-path:inset(-5% {100 - now['s']:.3f}% -5% 0)"
         return (
-            f'<div class="et-chart" data-day="{index}">'
+            f'<div class="et-chart" data-view="{esc(view)}" data-day="{index}">'
             f'<div class="et-plot" role="img" aria-label="{esc(words)}" style="{shapes}">{grid}'
             f'<div class="et-faint">{lines}</div><div class="et-solid" style="{cut}">{lines}</div>'
             f"{scale}{tags}{_pointer(max(self.start, min(at, self.end)), now['s'])}"

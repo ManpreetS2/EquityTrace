@@ -125,6 +125,11 @@ def pick_run(service: DemoService, *, key: str) -> BacktestResult | None:
     ids = list(by_id)
     chosen = preferred if preferred in by_id else ids[0]
     shown = by_id[chosen]
+
+    def chose() -> None:
+        # At once, so that the choice also counts when the reader opens another screen right after.
+        st.session_state["selected_run_id"] = st.session_state[select]
+
     with st.popover(
         f"Saved run: {plain(shown.factor)}, top {shown.top_n}, {plain(shown.baseline).lower()}"
         + ("" if shown.status == "success" else f" ({plain(shown.status).lower()})"),
@@ -136,6 +141,7 @@ def pick_run(service: DemoService, *, key: str) -> BacktestResult | None:
             index=ids.index(chosen),
             format_func=lambda rid: run_label(by_id[rid]),
             key=select,
+            on_change=chose,
         )
         typed = st.text_input("Or open a run by ID (32 hex characters)", key=lookup).strip().lower()
         if typed:

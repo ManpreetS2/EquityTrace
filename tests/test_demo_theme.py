@@ -108,6 +108,14 @@ def test_the_look_needs_no_internet() -> None:
     assert CONFIG["server"]["showEmailPrompt"] is False
 
 
+def test_the_wheel_takes_every_file_of_the_demo_along() -> None:
+    settings = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["tool"]["setuptools"]
+    globs = settings["package-data"]["equitytrace.ui"]
+    packed = {path for glob in globs for path in UI.glob(glob)}
+    files = {p for p in UI.rglob("*") if p.is_file() and p.suffix not in (".py", ".pyc")}
+    assert files and files == packed
+
+
 def test_every_code_name_the_demo_shows_has_plain_words() -> None:
     codes = {*list_factors(), *REASONS, *WARNING_TEXT}
     codes |= {get_factor(name).ranking_direction for name in list_factors()}

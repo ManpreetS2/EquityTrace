@@ -13,7 +13,7 @@ The behaviour is ported by hand from beUI (MIT). See ``THIRD_PARTY_NOTICES.md`` 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import streamlit as st
@@ -37,7 +37,7 @@ export default function ({ data, parentElement: host, setTriggerValue }) {
       return;
     }
     const me = (host.__et ??= start(host));
-    me.send = (day) => setTriggerValue("day", day);
+    me.send = (choice) => setTriggerValue("day", choice);
     me.update(data);
   };
   begin();
@@ -49,16 +49,21 @@ export default function ({ data, parentElement: host, setTriggerValue }) {
   };
 }
 
+// One rule keeps the page right: everything shown comes from the newest data that Python sent, and
+// only parts drawn for that same view (one run on one screen, "data-view") are touched. The day is
+// Python's, unless the reader has made a newer choice in this view that Python has not seen yet.
 function start(host) {
   const box = host.closest(BOX);
   const page = host.closest(PAGE);
   const off = new AbortController();
-  const seen = new WeakSet();
-  const last = {};        // what each part showed last, so that it can move on from there
+  const painted = new WeakMap(); // part of the page -> what was painted on it
+  let last = {};          // what each part showed last, so that it can move on from there
   let data = null;
+  let version = 0;        // counts what Python sent
   let day = 0;            // the day on screen
-  let waiting = null;     // a day sent to Python that has not come back yet
-  let timer = 0;
+  let sent = null;        // the newest choice sent to Python: { view, day, n }
+  let timer = 0;          // a choice made but not sent yet
+  let drag = null;
   let scrolled = 0;
 
   const slide = document.createElement("div");
@@ -68,6 +73,7 @@ function start(host) {
   host.append(slide);
 
   // ---- moving: every movement ends exactly on what the page would show without it
+  const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   const move = (node, frames, part) => {
     const { on, ms } = data.motion[part];
     if (on && !still.matches) node.animate(frames, { duration: ms, easing: data.ease });
@@ -95,12 +101,16 @@ function start(host) {
   };
 
   // ---- the parts of the page that show a day; the chart and the figures may stand further down
-  const find = (part) => $$(part === parts.line ? box : page, part.css);
+  const mine = (node) => node.closest("[data-view]")?.dataset.view === data?.view;
+  const find = (part) => $$(part === parts.line ? box : page, part.css).filter(mine);
+  // Python has not answered the newest choice yet, so the day on screen is the reader's own.
+  const open = () => Boolean(sent && sent.n > data.seen);
+  const ahead = () => Boolean(drag || timer || open());
   const pointer = (area, now, part) => {
     const line = $(area, ".et-ptr"), flag = $(line, "b");
     const was = last[part];
     line.style.left = now.s + "%";
-    flag.textContent = now.flag;
+    write(flag, now.flag);
     flag.style.transform = `translateX(-${now.shift}%)`;
     if (was && was.s !== now.s) {
       move(line, [{ left: was.s + "%" }, { left: now.s + "%" }], part);
@@ -113,22 +123,21 @@ function start(host) {
   const parts = {
     line: {
       css: ".et-line",
-      paint(node, i, fresh) {
+      paint(node, i) {
         const now = data.line?.[i];
         if (!now) return;
         pointer(node, now, "line");
-        if (fresh) return;
         const used = new Set(now.used), held = new Set(now.held);
         for (const mark of $$(node, ".et-track i")) {
-          const open = +mark.dataset.from <= i;
+          const known = +mark.dataset.from <= i;
           const behind = used.has(mark.dataset.id) ? " et-used" : "";
-          const css = (open ? "et-now" : "et-later") + behind;
+          const css = (known ? "et-now" : "et-later") + behind;
           if (mark.className !== css) mark.className = css;
         }
         for (const lane of $$(node, ".et-lane")) {
           const on = held.has(+lane.dataset.lane);
           lane.classList.toggle("et-held", on);
-          lane.lastElementChild.textContent = on ? "Held" : "";
+          write(lane.lastElementChild, on ? "Held" : "");
         }
       },
     },
@@ -170,17 +179,8 @@ function start(host) {
     const [title, lead] = data.heads[i];
     for (const [css, text] of [["h1", title], [".et-lead", lead]]) {
       const node = page && $(page, ".st-key-et_hero " + css);
-      if (node && node.textContent !== text) node.textContent = text;
+      if (node && mine(node)) write(node, text);
     }
-  };
-
-  const show = (i) => {
-    day = i;
-    for (const part of Object.values(parts)) {
-      for (const node of find(part)) part.paint(node, i, false);
-    }
-    words(i);
-    label();
   };
   const label = () => {
     slide.setAttribute("aria-valuemin", 0);
@@ -192,40 +192,49 @@ function start(host) {
     const list = $(line, ".et-scroll");
     if (list) list.scrollTop = scrolled;
   };
-  // Python has drawn something again: move on from what was there, or keep a newer choice.
-  const drawn = () => {
+  // Paints the day on every part that does not show it yet. Runs after each change of the page, so
+  // a part that Streamlit draws late or again is put right as soon as it appears.
+  const sync = () => {
     if (!host.isConnected) { me.stop(); delete host.__et; return; }
     if (!data) return;
-    let any = false;
+    const stamp = `${version}/${day}`;
     for (const part of Object.values(parts)) {
       for (const node of find(part)) {
-        if (seen.has(node)) continue;
-        seen.add(node);
-        if (part === parts.line) keepPlace(node);
-        any = true;
-        const theirs = +node.dataset.day;
-        if (waiting === null && !drag) day = theirs;
-        if (data.heads[day]) part.paint(node, day, theirs === day);
+        if (painted.get(node) === stamp) continue;
+        if (part === parts.line && !painted.has(node)) keepPlace(node);
+        painted.set(node, stamp);
+        part.paint(node, day);
       }
     }
-    for (const plot of $$(page, ".et-plot")) if (!plot.__read) reader(plot);
-    if (any && (waiting !== null || drag)) words(day);
-    if (any) label();
+    for (const plot of $$(page, ".et-plot")) if (!plot.__read && mine(plot)) reader(plot);
+    words(day);
+    label();
   };
-  const watch = new MutationObserver(drawn);
+  const watch = new MutationObserver(sync);
   watch.observe(page, { childList: true, subtree: true });
 
   // ---- choosing a day on the line itself
-  let drag = null;
+  const release = () => {
+    drag = null;
+    clearTimeout(timer);
+    timer = 0;
+    if (box) delete box.dataset.etDrag;
+  };
+  const send = () => {
+    clearTimeout(timer);
+    timer = 0;
+    if (day === (open() ? sent.day : data.index)) return;
+    const choice = (sent = { view: data.view, day, n: Math.max(data.seen, sent?.n ?? 0) + 1 });
+    me.send(choice);
+    setTimeout(() => { // no answer: show again what Python has
+      if (sent !== choice || !open()) return;
+      sent = null;
+      if (!ahead()) { day = data.index; sync(); }
+    }, 8000);
+  };
   const commit = (wait) => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (day === data.index) { waiting = null; return; }
-      waiting = day;
-      me.send(day);
-      setTimeout(() => { if (waiting === day) waiting = null; }, 8000);
-    }, wait);
-    if (day !== data.index) waiting = day;
+    timer = setTimeout(send, wait);
   };
   const axis = () => $(box, ".et-over") || $(box, ".et-plot");
   const days = () => data.line || data.chart;
@@ -236,7 +245,7 @@ function start(host) {
     days().forEach((d, i) => { if (Math.abs(d.s - at) < Math.abs(days()[best].s - at)) best = i; });
     return best;
   };
-  const to = (i) => { if (i !== day) show(i); };
+  const to = (i) => { if (i !== day) { day = i; sync(); } };
   const on = (node, type, run, more) =>
     node.addEventListener(type, run, { signal: off.signal, ...more });
   if (box) {
@@ -244,8 +253,9 @@ function start(host) {
       if (e.target.matches(".et-scroll")) scrolled = e.target.scrollTop;
     }, { capture: true });
     on(box, "pointerdown", (e) => {
-      const area = axis()?.getBoundingClientRect();
-      if (!data?.drag || !area || e.button || !e.target.closest(".et-line, .et-plot")) return;
+      const line = axis(), area = line?.getBoundingClientRect();
+      if (!data?.drag || !line || !mine(line)) return;
+      if (e.button || !e.target.closest(".et-line, .et-plot")) return;
       if (e.target.matches(".et-scroll")) return; // its scrollbar
       if (e.clientX < area.left - 60 || e.clientX > area.right + 60) return;
       drag = { x: e.clientX, y: e.clientY, from: day, moving: e.pointerType === "mouse" };
@@ -282,14 +292,17 @@ function start(host) {
     on(slide, "focus", () => {
       if (slide.matches(":focus-visible")) box.dataset.etFocus = "";
     });
-    on(slide, "blur", () => { delete box.dataset.etFocus; });
+    on(slide, "blur", () => {
+      delete box.dataset.etFocus;
+      if (timer) send(); // before whatever is pressed next
+    });
     on(slide, "keydown", (e) => {
       const end = data.heads.length - 1;
       const next = {
         ArrowLeft: day - 1, ArrowDown: day - 1, ArrowRight: day + 1, ArrowUp: day + 1,
         PageDown: day - 3, PageUp: day + 3, Home: 0, End: end,
       }[e.key];
-      if (next === undefined) return;
+      if (next === undefined || drag) return;
       e.preventDefault();
       box.dataset.etFocus = "";
       to(Math.max(0, Math.min(end, next)));
@@ -311,6 +324,7 @@ function start(host) {
     plot.append(note);
     plot.tabIndex = 0;
     plot.setAttribute("role", "group");
+    const hide = () => { note.hidden = true; at = -1; };
     const read = (i) => {
       at = Math.max(0, Math.min(data.points.length - 1, i));
       const [x, when, own, , other] = data.points[at];
@@ -320,9 +334,8 @@ function start(host) {
       const second = other === null ? "" : `\nBenchmark ${other}`;
       text.textContent = `${when}\nStrategy ${own}${second}`;
     };
-    const hide = () => { note.hidden = true; at = -1; };
     on(plot, "pointermove", (e) => {
-      if (drag) { hide(); return; }
+      if (drag || !mine(plot)) { hide(); return; }
       const area = plot.getBoundingClientRect();
       const x = ((e.clientX - area.left) / area.width) * 100;
       let low = 0, high = data.points.length - 1;
@@ -338,7 +351,7 @@ function start(host) {
       if (e.key === "Escape") { hide(); return; }
       const step = { ArrowLeft: -1, ArrowRight: 1, PageUp: 21, PageDown: -21 }[e.key];
       const edge = { Home: 0, End: data.points.length - 1 }[e.key];
-      if (step === undefined && edge === undefined) return;
+      if ((step === undefined && edge === undefined) || !mine(plot)) return;
       e.preventDefault();
       const now = at < 0 ? data.points.findLastIndex((p) => p[0] <= data.chart[day].s) : at;
       read(edge ?? (at < 0 ? now : now + step));
@@ -347,14 +360,19 @@ function start(host) {
 
   const me = {
     update(next) {
+      if (data?.view !== next.view) { // another run: nothing chosen or shown before counts
+        release();
+        sent = null;
+        last = {};
+        scrolled = 0;
+      }
       data = next;
-      if (waiting === data.index) waiting = null;
+      version += 1;
+      if (!ahead()) day = data.index;
       slide.tabIndex = data.drag ? 0 : -1;
       slide.hidden = !data.drag;
       if (box) box.toggleAttribute("data-et-live", data.drag);
-      if (waiting === null && !drag) day = data.index;
-      drawn();
-      label();
+      sync();
     },
     stop() { off.abort(); watch.disconnect(); clearTimeout(timer); },
   };
@@ -410,6 +428,7 @@ def can_drag() -> bool:
 def mount(
     *,
     key: str,
+    view: str,
     index: int,
     heads: Sequence[tuple[str, str]],
     say: Sequence[str],
@@ -420,6 +439,8 @@ def mount(
 ) -> None:
     """Let the parts of this screen move. ``session_state[key]`` holds the chosen day's index.
 
+    ``view`` names this run on this screen. The same name is in ``data-view`` on every part drawn
+    for it, and comes back with every choice: a choice made for another view is dropped.
     Every list has one entry per day, except ``points``: one entry per saved valuation.
     """
     run = _component()
@@ -429,10 +450,22 @@ def mount(
     name = f"{key}_motion"
     count = len(heads)
 
+    # The view on screen and the number of the last choice that was taken over from the browser.
+    current = f"{key}_view"
+    known = st.session_state.get(current)
+    seen = known[1] if known and known[0] == view else 0
+    st.session_state[current] = (view, seen)
+
     def chosen() -> None:
-        day = (st.session_state.get(name) or {}).get("day")
-        if isinstance(day, int) and not isinstance(day, bool) and 0 <= day < count:
+        sent = (st.session_state.get(name) or {}).get("day")
+        if not isinstance(sent, Mapping) or sent.get("view") != view:
+            return
+        day, number = sent.get("day"), sent.get("n")
+        if type(day) is not int or type(number) is not int or not 0 <= day < count:
+            return
+        if (st.session_state.get(current) or ("",))[0] == view:
             st.session_state[key] = day
+            st.session_state[current] = (view, number)
 
     settings = {
         "line": MOTION["date_line"],
@@ -443,6 +476,8 @@ def mount(
         run(
             key=name,
             data={
+                "view": view,
+                "seen": seen,
                 "index": index,
                 "heads": [list(head) for head in heads],
                 "say": list(say),

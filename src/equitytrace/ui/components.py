@@ -99,19 +99,23 @@ def synthetic_note() -> None:
         show(f'<p role="note">{esc(_SYNTHETIC_NOTE)}</p>')
 
 
-def hero(top: DeltaGenerator, title: str, lead: str = "") -> DeltaGenerator:
-    """The headline of a screen. Returns the space beside it, under the lead, for controls."""
+def hero(top: DeltaGenerator, title: str, lead: str = "", *, view: str = "") -> DeltaGenerator:
+    """The headline of a screen. Returns the space beside it, under the lead, for controls.
+
+    ``view`` is the one passed to ``motion.mount`` where the headline follows the chosen day.
+    """
+    owner = f' data-view="{esc(view)}"'
     left, right = top.columns([1.25, 1], gap="large", vertical_alignment="bottom")
     with left:
-        show(f"<h1>{esc(title)}</h1>")
+        show(f"<h1{owner}>{esc(title)}</h1>")
     if lead:
         with right:
-            show(f'<p class="et-lead">{esc(lead)}</p>')
+            show(f'<p class="et-lead"{owner}>{esc(lead)}</p>')
     return right
 
 
-def _step(key: str, by: int) -> None:
-    st.session_state[key] += by
+def _step(key: str, by: int, last: int) -> None:
+    st.session_state[key] = max(0, min(last, st.session_state[key] + by))
 
 
 def day_control(days: Sequence[datetime], key: str) -> None:
@@ -124,7 +128,11 @@ def day_control(days: Sequence[datetime], key: str) -> None:
     index = int(st.session_state[key])
     with st.container(key="et_day", horizontal=True, vertical_alignment="center", gap="small"):
         st.button(
-            "Earlier", key=f"{key}_earlier", on_click=_step, args=(key, -1), disabled=index == 0
+            "Earlier",
+            key=f"{key}_earlier",
+            on_click=_step,
+            args=(key, -1, len(days) - 1),
+            disabled=index == 0,
         )
         if not can_drag():
             st.select_slider(
@@ -138,7 +146,7 @@ def day_control(days: Sequence[datetime], key: str) -> None:
             "Later",
             key=f"{key}_later",
             on_click=_step,
-            args=(key, 1),
+            args=(key, 1, len(days) - 1),
             disabled=index == len(days) - 1,
         )
         if can_drag():

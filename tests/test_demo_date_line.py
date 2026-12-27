@@ -170,23 +170,28 @@ CURVES = {
 
 
 @pytest.mark.parametrize("name", CURVES)
-def test_the_line_names_never_cover_a_line_or_each_other(name: str) -> None:
+def test_each_line_name_stands_by_its_own_line(name: str) -> None:
     chart = _curve(*CURVES[name])
     for point in chart.points:
         share = chart._x(point.at)
         for width, y, x in ((WIDE_NAME, "--y", "--x"), (NARROW_NAME, "--ny", "--nx")):
             places = []
-            for tag in chart.day(point.at)["tags"]:
+            values = (point.strategy, point.benchmark)
+            for n, tag in enumerate(chart.day(point.at)["tags"]):
                 middle, left = float(tag[y][:-1]), tag[x] != "12px"
                 start, stop = (share - width, share) if left else (share, share + width)
                 assert start >= 0 and stop <= 100
                 low, high = middle - NAME_HEIGHT / 2, middle + NAME_HEIGHT / 2
                 assert low >= 0 and high <= 100
-                for other in chart.points:
-                    if start <= chart._x(other.at) <= stop:
-                        for value in (other.strategy, other.benchmark):
-                            assert value is not None
-                            assert not low < chart._y(value) < high, (point.at, tag)
+                # Never on the other line, and nearer to its own while the two are apart.
+                for near in chart.points:
+                    value = (near.strategy, near.benchmark)[1 - n]
+                    assert value is not None
+                    if start <= chart._x(near.at) <= stop:
+                        assert not low < chart._y(value) < high, (point.at, tag)
+                own, other = (chart._y(value or 0.0) for value in (values[n], values[1 - n]))
+                if abs(own - other) > NAME_HEIGHT:
+                    assert abs(middle - own) < abs(middle - other), (point.at, tag)
                 places.append((middle, left))
             (one, one_left), (two, two_left) = places
             assert one_left != two_left or abs(one - two) >= NAME_HEIGHT
@@ -279,6 +284,11 @@ def test_the_browser_gets_exactly_the_texts_python_draws(
     app = _open(saved[0], "Inspect decisions", monkeypatch)
     data = sent[-1]["data"]
     json.dumps(data)
+    # Every part that moves names the run and the screen it was drawn for.
+    assert data["view"] == f"decisions/{saved[1].run_id}"
+    for part in ("h1", 'p class="et-lead"', 'div class="et-line"', 'dl class="et-figures"'):
+        assert f'<{part} data-view="{data["view"]}"' in _html(app), part
+    assert f'<div class="et-chart" data-view="{data["view"]}"' in _html(app)
     count = len(saved[1].rebalances)
     assert all(len(data[name]) == count for name in ("heads", "say", "line", "chart", "figures"))
     for index in (0, count - 1):
@@ -300,8 +310,26 @@ def test_only_a_real_day_can_be_chosen_from_the_browser(monkeypatch: pytest.Monk
     state: dict[str, Any] = {"day": 1}
     monkeypatch.setattr(st, "session_state", state)
     monkeypatch.setattr(motion, "_component", lambda: lambda **kwargs: given.update(kwargs))
-    motion.mount(key="day", index=1, heads=[("a", "b")] * 3, say=["x"] * 3)
+
+    def mount(view: str) -> Any:
+        motion.mount(key="day", view=view, index=1, heads=[("a", "b")] * 3, say=["x"] * 3)
+        return given["on_day_change"]
+
+    chosen = mount("one")
     for sent, expected in ((2, 2), (3, 2), (-1, 2), ("0", 2), (True, 2), (None, 2), (0, 0)):
-        state["day_motion"] = {"day": sent}
-        given["on_day_change"]()
+        state["day_motion"] = {"day": {"view": "one", "day": sent, "n": 5}}
+        chosen()
         assert state["day"] == expected, sent
+    for bad in (None, 2, {"day": 2, "n": 6}, {"view": "two", "day": 2, "n": 6}, {"view": "one"}):
+        state["day_motion"] = {"day": bad}
+        chosen()
+        assert state["day"] == 0, bad
+    # The browser learns which of its choices was taken over last.
+    mount("one")
+    assert given["data"]["seen"] == 5
+    # Another run is on screen now: a choice that was still on its way for the first one is dropped.
+    mount("two")
+    assert (given["data"]["view"], given["data"]["seen"]) == ("two", 0)
+    state["day_motion"] = {"day": {"view": "one", "day": 2, "n": 6}}
+    chosen()
+    assert state["day"] == 0

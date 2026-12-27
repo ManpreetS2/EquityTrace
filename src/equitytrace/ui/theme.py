@@ -169,8 +169,10 @@ _CSS = """
   background: var(--et-band-button); color: var(--et-band-button-ink);
 }
 .st-key-et_hero .stButton button p { font-weight: 600; }
-.st-key-et_hero :is(.stButton, .stPopover) button:hover { filter: brightness(0.93); }
-.st-key-et_hero .stButton button:disabled { opacity: 0.45; }
+.st-key-et_hero :is(.stButton, .stPopover) button:hover:enabled { filter: brightness(0.93); }
+.st-key-et_hero .stButton button:is(:disabled, :disabled:hover) {
+  opacity: 0.45; background: var(--et-band-button); color: var(--et-band-button-ink);
+}
 /* The saved run is a quiet choice, not an action. */
 .st-key-et_hero .stPopover button {
   background: transparent; color: var(--et-band-ink); padding-inline: 0; min-height: 2.25rem;
@@ -409,6 +411,8 @@ dl.et-terms.et-terms, .et-terms.et-terms * { margin: 0; padding: 0; }
 }
 .st-key-et_limits { margin-bottom: 1rem; }
 .st-key-et_body .st-key-et_runline { margin-top: 1rem; align-items: center; }
+
+.st-key-et_body [data-testid="stMarkdownContainer"] th { color: var(--et-muted); }
 
 /* ---- press feedback */
 .stApp:has(.et-moves) button:not(:disabled) {

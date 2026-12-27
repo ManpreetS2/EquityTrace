@@ -111,13 +111,15 @@ def render(service: DemoService, top: DeltaGenerator) -> None:
     detail = decision_detail(rebalance)
     by_day = run_lanes(result, companies)
     heads = [_headline(lanes, at) for lanes, at in zip(by_day, days, strict=True)]
-    with hero(main, *heads[index]):
+    view = f"decisions/{result.run_id}"
+    with hero(main, *heads[index], view=view):
         day_control(days, "insp_idx")
     points, chart = saved_curve(result)
     with main, st.container(key="et_linebox"):
-        show(date_line(by_day[index], days, index))
+        show(date_line(by_day[index], days, index, view))
         mount(
             key="insp_idx",
+            view=view,
             index=index,
             heads=heads,
             say=[title for title, _ in heads],
@@ -140,7 +142,7 @@ def render(service: DemoService, top: DeltaGenerator) -> None:
             f"{with_code(rebalance.reason)}. {explain_reason(rebalance.reason)}\n\n"
             "The portfolio kept its prior weights and no costs were charged.",
         )
-    _so_far(points, chart, decided_at, index)
+    _so_far(points, chart, decided_at, index, view)
     st.header("The decision in full", anchor=False)
     _timing(rebalance)
     _totals(rebalance)
@@ -212,7 +214,7 @@ def _picks(service: DemoService, detail: DecisionDetail, companies: list[Company
 
 
 def _so_far(
-    points: Sequence[CurvePoint], chart: ResultChart | None, at: datetime, index: int
+    points: Sequence[CurvePoint], chart: ResultChart | None, at: datetime, index: int, view: str
 ) -> None:
     """Growth since the start, up to the chosen day, beside the chart."""
     if not points:
@@ -226,10 +228,10 @@ def _so_far(
             if now is None:
                 st.markdown("The run had not started on this day.")
             else:
-                show(so_far_figures(now, index))
+                show(so_far_figures(now, index, view))
         with right:
             if chart is not None:
-                show(chart.html(at, index))
+                show(chart.html(at, index, view))
     st.caption(
         "Growth since the start. Solid up to the chosen day, faint after it. The scale fits the "
         "data and does not start at zero value. Every daily value is in a table on *Results*."
