@@ -1,11 +1,11 @@
 # E5 — crash-qualification readiness review and authorization packet
 
-> **Newest pin (2026-12-26, EquityTrace #117): `63368ae538d4fe6e25fecdc8b7c4171625dbdf11`, `src/equitytrace` tree `70672b5fa6f29390e9f1db4c1142577059bab9d5`.** It is the v1.0.1 code, approved by the owner on 2026-12-26. The accepted E4 result still covers v1.0.0 only (pin `5d78355`). It replaces every older pin named below, including `5d78355`, `e0db6bc` and `0d77ac3`. The older text is kept as history.
+> **Newest pin (2026-12-26, EquityTrace #127): `b89316d00655fe3e634b0a61fa79323e49e4fe9a`, `src/equitytrace` tree `a9420345dd69cf17ee2903d2e751be0ebe089ce4`.** It is the v1.1.0 code, approved by the owner on 2026-12-26. The accepted E4 result still covers v1.0.0 only (pin `5d78355`). It replaces every older pin named below, including `63368ae`, `5d78355`, `e0db6bc` and `0d77ac3`. The older text is kept as history.
 >
 > **Superseded by the `0d77ac3` re-pin (2026-12-20, EquityTrace #59).** This review is preserved as historical evidence. The production pin it names
 > (E2 repair `240d3c0`, `src_tree` `6d43cdbd5bd21d872a84a1bc7a3de5bf5a41f876`) is the first pin. The pin after it was `0d77ac3b23e89af010eacf56a890edf40761676a`
 > (E2 repair plus the batched filings insert) with `src_tree` `a2bb5a618064d93d57acd1efd527e26f931dfbbb`. Wherever this document says `240d3c0` or
-> `6d43cdb…` as the pin, or `0d77ac3`, read the newest pin above; a crash campaign must be bound to `63368ae`. Crash execution remains NOT RUN and NOT AUTHORIZED.
+> `6d43cdb…` as the pin, or `0d77ac3`, read the newest pin above; a crash campaign must be bound to `b89316d`. Crash execution remains NOT RUN and NOT AUTHORIZED.
 
 
 **Status: NORMAL CONTROLS ONLY. Crash execution NOT RUN and NOT AUTHORIZED.**
