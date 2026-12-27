@@ -9,7 +9,8 @@ from `main` and the `duckdb<2` cap (PR #97), re-pinned with owner approval on 20
 leftover-log index fix (#114) and worker peak memory (PR #118), re-pinned to `5d78355` with owner
 approval on 2026-12-22 (EquityTrace #59), then the v1.0.1 fixes (PR #117), re-pinned to
 `63368ae` with owner approval on 2026-12-26, then the v1.1.0 demo redesign (PR #127), re-pinned to
-`b89316d` with owner approval on 2026-12-26. The accepted E4 result covers v1.0.0 (`5d78355`) only.
+`b89316d` with owner approval on 2026-12-26, then the certifi security update, re-pinned to
+`7b850a0` with owner approval on 2026-12-26. The accepted E4 result covers v1.0.0 (`5d78355`) only.
 Harness-only commits on top do not change them.
 
 Untracked files under the pinned paths (including ignored ones, except `__pycache__/*.pyc|.pyo`)
@@ -23,10 +24,10 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path, PurePosixPath
 
-PRODUCTION_SHA = "b89316d00655fe3e634b0a61fa79323e49e4fe9a"
+PRODUCTION_SHA = "7b850a07c762fe8591e03c55fcee7dae636c702f"
 PINNED_TREES = {
     "src/equitytrace": "a9420345dd69cf17ee2903d2e751be0ebe089ce4",
-    "uv.lock": "4254c5b9aaf04f80fd42606123ff1fa34a1e4bf0",
+    "uv.lock": "4708060931303ad685cb464ca87891310e11e6d9",
     "pyproject.toml": "9a618cb8137d1c1cfb89cc061eb397fc2f948432",
 }
 

@@ -51,7 +51,7 @@ The owner writes this JSON **outside the checkout** (never committed). The objec
   "statement": "<EXACT STATEMENT BELOW, ONE LINE>",
   "harness_head": "<EXACT_40_HEX_LOWERCASE_GIT_HEAD>",
   "harness_sha256": "<SHA-256 OF scripts/qualify_sec_recovery.py AT THAT HEAD>",
-  "production_sha": "b89316d00655fe3e634b0a61fa79323e49e4fe9a",
+  "production_sha": "7b850a07c762fe8591e03c55fcee7dae636c702f",
   "src_tree": "a9420345dd69cf17ee2903d2e751be0ebe089ce4",
   "cases": [
     "before_commit-direct_index_first",
@@ -82,7 +82,7 @@ The same schema, statement, case list and current `harness_sha256` are printed u
 | `schema` / `statement` | exact strings above |
 | `harness_head` | 40 lowercase hex, equal to `git rev-parse HEAD`; the checkout must be clean (`git status --porcelain --untracked-files=all` empty; Git unavailable = refuse) |
 | `harness_sha256` | 64 lowercase hex, equal to the SHA-256 of the `qualify_sec_recovery.py` file about to run |
-| `production_sha` / `src_tree` | exact accepted production code (`b89316d`, see `scripts/capacity_code_pin.py`); the live `PINNED_TREES` check (`capacity_code_pin.require_pin`: `src/equitytrace` `a9420345…`, `uv.lock` `4254c5b9…`, `pyproject.toml` `9a618cb8…`, no untracked importable files) must also pass |
+| `production_sha` / `src_tree` | exact accepted production code (`7b850a0`, see `scripts/capacity_code_pin.py`); the live `PINNED_TREES` check (`capacity_code_pin.require_pin`: `src/equitytrace` `a9420345…`, `uv.lock` `47080609…`, `pyproject.toml` `9a618cb8…`, no untracked importable files) must also pass |
 | `cases` | exactly the six frozen cases, in the order above |
 | `output_directory` | absolute, non-placeholder, resolves to the same path as `--output`, strictly outside the checkout, and does not exist yet |
 | `authorized_by` | non-empty and not a placeholder (rejects `<`, `>`, and the words `OWNER`, `TODO`, `FILL` case-insensitively — same rule as E4) |
