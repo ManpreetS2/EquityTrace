@@ -3,6 +3,10 @@
 **Transparent quantitative equity research with point-in-time evidence,
 reproducible strategies, and offline HTML reports.**
 
+[![Trailer preview: the date is dragged along a line of company filings, the three picked companies appear with the filings behind them, and a chart follows the result to the chosen day.](docs/images/equitytrace-trailer.gif)](docs/images/equitytrace-trailer.mp4)
+
+*[Watch the 27-second trailer with sound](docs/images/equitytrace-trailer.mp4). All companies, filings and prices in it are made up.*
+
 EquityTrace turns SEC filings and market history into traceable financial
 statements, fundamental factors, and research backtests you can validate, run,
 inspect, and export—with a CLI, standalone reports, and an optional local demo UI. There is no broker
